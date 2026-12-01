@@ -579,10 +579,13 @@ public class SealedHostLockdownLinuxTests
         LinuxTestPrerequisites.RequireRoot();
         LinuxTestPrerequisites.RequireCommand("/bin/sh");
         LinuxTestPrerequisites.RequireCommand("/bin/chown");
-        Assume.That(
-            File.ReadLines("/etc/passwd").Concat(File.ReadLines("/etc/group")).Any(static line => line.Split(':') is [_, _, "54321", ..]),
-            Is.False,
-            "uid and gid 54321 must have no account");
+        // An id no account or group has, as an extracted release tarball's owner can be.
+        var taken = File.ReadLines("/etc/passwd").Concat(File.ReadLines("/etc/group"))
+            .Select(static line => line.Split(':'))
+            .Where(static fields => fields.Length >= 3)
+            .Select(static fields => fields[2])
+            .ToHashSet(StringComparer.Ordinal);
+        var unusedId = Enumerable.Range(54321, 1000).First(id => !taken.Contains(id.ToString(System.Globalization.CultureInfo.InvariantCulture)));
 
         var root = Path.Combine(Path.GetTempPath(), $"runner-unowned-{Guid.NewGuid():N}");
         try
@@ -598,9 +601,9 @@ public class SealedHostLockdownLinuxTests
             var unowned = Path.Combine(unownedDirectory, "uv");
             File.Copy(owned, unowned);
             File.SetUnixFileMode(unowned, Mode0755);
-            var chown = Process.Start("/bin/chown", ["54321:54321", unowned])!;
+            var chown = Process.Start("/bin/chown", [$"{unusedId}:{unusedId}", unowned])!;
             chown.WaitForExit();
-            Assert.That(SealedStorageProbe.ReadEntryStatus(unowned)!.Value.OwnerId, Is.EqualTo(54321u));
+            Assert.That(SealedStorageProbe.ReadEntryStatus(unowned)!.Value.OwnerId, Is.EqualTo((uint)unusedId));
 
             var scan = SealedHostLockdown.Scan(root);
             Assert.Multiple(() =>
