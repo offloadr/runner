@@ -566,6 +566,94 @@ public class SealedHostLockdownLinuxTests
         }
     }
 
+    /// <summary>
+    /// A tool an image ships owned by a uid without an account (as a release tarball extracted
+    /// with its owner leaves it) is handed to root and closed, so sessions can no longer run it.
+    /// This is why the runner image build refuses unowned files.
+    /// </summary>
+    [Test]
+    [System.Runtime.Versioning.SupportedOSPlatform("linux")]
+    public async Task HandToRoot_ClosesAnUnownedToolToSessionUsers()
+    {
+        LinuxTestPrerequisites.RequireLinux();
+        LinuxTestPrerequisites.RequireRoot();
+        LinuxTestPrerequisites.RequireCommand("/bin/sh");
+
+        var root = Path.Combine(Path.GetTempPath(), $"runner-unowned-{Guid.NewGuid():N}");
+        try
+        {
+            Directory.CreateDirectory(root);
+            File.SetUnixFileMode(root, Mode0755);
+            var owned = Path.Combine(root, "uv");
+            File.WriteAllText(owned, "#!/bin/sh\nexit 0\n");
+            File.SetUnixFileMode(owned, Mode0755);
+            var unownedDirectory = Path.Combine(root, "unowned");
+            Directory.CreateDirectory(unownedDirectory);
+            File.SetUnixFileMode(unownedDirectory, Mode0755);
+            var unowned = Path.Combine(unownedDirectory, "uv");
+            File.Copy(owned, unowned);
+            File.SetUnixFileMode(unowned, Mode0755);
+            var chown = Process.Start("/bin/chown", ["54321:54321", unowned])!;
+            chown.WaitForExit();
+            Assert.That(SealedStorageProbe.ReadEntryStatus(unowned)!.Value.OwnerId, Is.EqualTo(54321u));
+
+            var scan = SealedHostLockdown.Scan(root);
+            Assert.Multiple(() =>
+            {
+                Assert.That(scan.ReusablyOwned, Is.EqualTo(new[] { unowned }));
+                Assert.That(scan.SharedWritable, Is.Empty);
+                Assert.That(scan.Unchecked, Is.Empty);
+            });
+
+            var result = SealedHostLockdown.HandToRoot(scan.ReusablyOwned);
+
+            Assert.That(result.Closed, Is.EqualTo(new[] { unowned }));
+            var after = SealedStorageProbe.ReadEntryStatus(unowned)!.Value;
+            Assert.Multiple(() =>
+            {
+                Assert.That(after.OwnerId, Is.Zero);
+                Assert.That(after.GroupId, Is.Zero);
+                Assert.That(after.Mode, Is.EqualTo(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute));
+            });
+
+            await using var user = await LinuxTestUser.CreateAsync();
+            var ownedExit = await RunAsAsync(user, owned);
+            var unownedExit = await RunAsAsync(user, unowned);
+            Assert.Multiple(() =>
+            {
+                Assert.That(ownedExit, Is.Zero, "the root-owned tool still runs");
+                // The shell's exit status for a command found but not executable.
+                Assert.That(unownedExit, Is.EqualTo(126), "the unowned tool no longer does");
+            });
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+
+        static async Task<int> RunAsAsync(LinuxTestUser user, string tool)
+        {
+            var startInfo = new ProcessStartInfo("/bin/sh")
+            {
+                UserName = user.Name,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                WorkingDirectory = "/",
+            };
+            foreach (var argument in new[] { "-c", "\"$0\"", tool })
+            {
+                startInfo.ArgumentList.Add(argument);
+            }
+
+            using var process = Process.Start(startInfo)!;
+            _ = process.StandardOutput.ReadToEndAsync();
+            _ = process.StandardError.ReadToEndAsync();
+            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));
+            return process.ExitCode;
+        }
+    }
+
     [Test]
     public void Summarize_NamesOnlyTopLevelDirectories()
     {
