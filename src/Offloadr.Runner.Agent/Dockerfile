@@ -100,15 +100,16 @@ COPY --from=build /app/publish ./
 COPY --from=build /app/publish/vfs /opt/offloadr/lib
 
 # Nothing in the image may be owned by a uid or gid without an account, since a future session
-# user could get that id. The sealed lockdown (RUNNER_SEALED_STORAGE=required) gives an entry
-# whose owner has no account to root with mode 0700 (its owner bits only), and sessions then lose
-# it (a tool such as uv stops running); a group without an account is refused alike. Fix the
-# owner in the image the entry comes from; this build does not chown anything.
+# user could get that id. The sealed lockdown (RUNNER_SEALED_STORAGE=required at startup, auto
+# from the first sealed start) gives an entry whose owner has no account to root with mode 0700
+# (its owner bits only), and sessions then lose it (a tool such as uv stops running); a group
+# without an account is refused alike. Fix the owner in the image the entry comes from; this
+# build does not chown anything.
 RUN unowned="$(find / -xdev \( -nouser -o -nogroup \) -print)" \
   && if [ -n "$unowned" ]; then \
        echo "Owned by a uid or gid without an account:" >&2; \
        echo "$unowned" >&2; \
-       echo "RUNNER_SEALED_STORAGE=required lockdown gives entries of an owner without an account to root with mode 0700, so sessions lose access; groups without an account are refused alike. Fix the owner in the image they come from." >&2; \
+       echo "The sealed storage lockdown (RUNNER_SEALED_STORAGE=required at startup, auto from the first sealed start) gives entries of an owner without an account to root with mode 0700, so sessions lose access; groups without an account are refused alike. Fix the owner in the image they come from." >&2; \
        exit 1; \
      fi
 
