@@ -578,6 +578,11 @@ public class SealedHostLockdownLinuxTests
         LinuxTestPrerequisites.RequireLinux();
         LinuxTestPrerequisites.RequireRoot();
         LinuxTestPrerequisites.RequireCommand("/bin/sh");
+        LinuxTestPrerequisites.RequireCommand("/bin/chown");
+        Assume.That(
+            File.ReadLines("/etc/passwd").Concat(File.ReadLines("/etc/group")).Any(static line => line.Split(':') is [_, _, "54321", ..]),
+            Is.False,
+            "uid and gid 54321 must have no account");
 
         var root = Path.Combine(Path.GetTempPath(), $"runner-unowned-{Guid.NewGuid():N}");
         try
