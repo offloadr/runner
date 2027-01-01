@@ -27,7 +27,6 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
   group: publish-runner-images
@@ -84,9 +83,34 @@ jobs:
           path: previous-runner-channels.json
           if-no-files-found: error
 
+  sources:
+    name: Publish and read back package sources
+    needs: plan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.sources.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install anonymous registry client
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq skopeo
+      - id: sources
+        run: bash build/publish-sources.sh
+
   publish:
     name: Publish ${{ matrix.target }}
-    needs: [plan, record-channels]
+    needs: [plan, record-channels, sources]
     runs-on: ubuntu-latest
     # id-token lets the job sign keylessly with its own workflow identity; attestations and
     # artifact-metadata record the build provenance with GitHub.
@@ -102,6 +126,7 @@ jobs:
         target: ${{ fromJSON(needs.plan.outputs.targets) }}
     env:
       SOURCE_REVISION: ${{ github.sha }}
+      EXPECTED_SOURCE_IMAGE: ${{ needs.sources.outputs.image }}
       # The protocol whose images the bare channel tags serve. Raise it, in the repository's
       # Actions variables, together with the Offloadr deploy that speaks the new protocol.
       PROMOTED_PROTOCOL: ${{ vars.PROMOTED_RUNNER_PROTOCOL }}
@@ -148,6 +173,13 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Require the verified source bundle
+        run: |
+          if ! [[ "$EXPECTED_SOURCE_IMAGE" =~ ^ghcr\.io/offloadr/runner-comfyui@sha256:[a-f0-9]{64}$ ]]; then
+            echo "::error::Missing or invalid source bundle digest"
+            exit 1
+          fi
+
       # Build on the editor image's current digest, so the image records exactly what it was
       # built from and a later dispatch can tell when that has moved.
       - name: Pin the editor image
@@ -174,6 +206,7 @@ jobs:
           # The registry cache keeps the agent build, and everything above the editor image while
           # it is unchanged, across runs on fresh machines.
           set: |
+            ${{ matrix.target }}.args.SOURCE_IMAGE=${{ env.EXPECTED_SOURCE_IMAGE }}
             ${{ matrix.target }}.args.FINAL_BASE_IMAGE=${{ steps.base.outputs.ref }}@${{ steps.base.outputs.digest }}
             ${{ matrix.target }}.args.BASE_IMAGE_NAME=${{ steps.base.outputs.ref }}
             ${{ matrix.target }}.args.BASE_IMAGE_DIGEST=${{ steps.base.outputs.digest }}

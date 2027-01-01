@@ -50,12 +50,13 @@ else {
         -o $publishDir
     if ($LASTEXITCODE) { throw 'Windows publish failed.' }
 
-    # The app's licence and the notices of what it bundles travel with it.
-    Copy-Item (Join-Path $repository 'LICENSE') (Join-Path $publishDir 'LICENSE.txt')
-    Copy-Item (Join-Path $repository 'THIRD-PARTY-NOTICES.md') (Join-Path $publishDir 'THIRD-PARTY-NOTICES.md')
+    & (Join-Path $PSScriptRoot 'windows-materials.ps1') -Destination $publishDir -Version $Version
 }
 
 if (-not $Pack) { return }
+
+# Verify both freshly published folders and downloaded CI artifacts before signing.
+& (Join-Path $PSScriptRoot 'windows-materials.ps1') -Destination $publishDir -Version $Version -CheckStaged
 
 Push-Location $repository
 try {
@@ -108,6 +109,9 @@ try {
     # installs and then fails to start.
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $fullPackage = Join-Path $releasesDir "$packId-$Version-$Runtime-full.nupkg"
+    & (Join-Path $PSScriptRoot 'windows-materials.ps1') -Destination $publishDir -Version $Version `
+        -FullPackage $fullPackage -Installer (Join-Path $releasesDir "$packId-$Runtime-Setup.exe") `
+        -Companion (Join-Path $releasesDir "OffloadrRunner-$Version-$Runtime-notices.zip")
     $zip = [IO.Compression.ZipFile]::OpenRead($fullPackage)
     try {
         $packed = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)

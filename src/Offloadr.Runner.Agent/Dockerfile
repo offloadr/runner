@@ -65,6 +65,7 @@ ARG IMAGE_VERSION=
 # The editor image this was built from, pinned by digest at publication; empty for local builds.
 # Replaces the labels the editor image carries about its own base.
 ARG BASE_IMAGE_NAME=
+ARG SOURCE_IMAGE=
 ARG BASE_IMAGE_DIGEST=
 
 LABEL org.opencontainers.image.source="https://github.com/offloadr/runner" \
@@ -73,6 +74,7 @@ LABEL org.opencontainers.image.source="https://github.com/offloadr/runner" \
       org.opencontainers.image.licenses="AGPL-3.0-only" \
       org.opencontainers.image.title="Offloadr runner (${EDITOR_RUNTIME})" \
       org.opencontainers.image.base.name="${BASE_IMAGE_NAME}" \
+      io.offloadr.runner.sources="${SOURCE_IMAGE}" \
       org.opencontainers.image.base.digest="${BASE_IMAGE_DIGEST}"
 
 WORKDIR /app
@@ -98,6 +100,21 @@ RUN mkdir -p /opt/offloadr/lib /opt/offloadr/seed/custom_nodes /opt/offloadr/see
   && if [ -d /opt/venv ]; then chown -R root:root /opt/venv && chmod -R go-w,a+rX /opt/venv; fi
 COPY --from=build /app/publish ./
 COPY --from=build /app/publish/vfs /opt/offloadr/lib
+
+COPY LICENSE ./LICENSE.txt
+COPY THIRD-PARTY-NOTICES.md ./
+COPY notices/common/ ./notices/common/
+COPY notices/linux/ ./notices/linux/
+# Publication pins the base and passes the anonymous readback digest from
+# publish-images.yml to every target. Never label a release as a local build.
+RUN --mount=type=bind,source=build/linux-materials.py,target=/tmp/linux-materials.py \
+    if [ -n "$BASE_IMAGE_DIGEST" ] && [ -z "$SOURCE_IMAGE" ]; then \
+      echo "A release build requires the verified source bundle" >&2; exit 1; \
+    fi && \
+    /opt/venv/bin/python -IS /tmp/linux-materials.py "$EDITOR_RUNTIME" "$SOURCE_REVISION" "$SOURCE_IMAGE" && \
+    if [ -n "$SOURCE_IMAGE" ]; then \
+      grep -Fxq "Package sources: $SOURCE_IMAGE" /app/SOURCE.txt; \
+    fi
 
 # Nothing in the image may be owned by a uid or gid without an account, since a future session
 # user could get that id. The sealed lockdown (RUNNER_SEALED_STORAGE=required at startup, auto

@@ -19,6 +19,10 @@ public static class Program
             .OnBeforeUninstallFastCallback(_ => InstallerHooks.BeforeUninstall())
             .Run();
 
+        // Velopack's install, update and uninstall hooks above must never wait for user input.
+        if (!ComponentTermsDialog.Accept())
+            return;
+
         // What WinUI's generated entry point does.
         WinRT.ComWrappersSupport.InitializeComWrappers();
         Microsoft.UI.Xaml.Application.Start(_ =>

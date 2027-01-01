@@ -1,6 +1,9 @@
 # Hosting the runner (Docker)
 
 This guide describes how to run the runner image on your own GPU host.
+Review the [GPU component terms](../THIRD-PARTY-NOTICES.md#nvidia-software)
+before running it. [Source and notices](../notices/linux/README.md) can be
+retrieved without starting a container.
 
 It is primarily for personal runner installs. Hosted runners run the same images, built from this repository; Offloadr provisions their host, runner key and lifecycle.
 

@@ -1,4 +1,5 @@
 @page "/about"
+@using System.Reflection
 @inherits SupervisorComponent
 @inject IServiceProvider Services
 @inject IHostActions Host
@@ -58,7 +59,7 @@
                     <MudText Typo="Typo.h6" HtmlTag="h2">Source code and licences</MudText>
                     <MudText Typo="Typo.body2" Class="mt-2">
                         Offloadr Runner is free software: you can redistribute it and change it under the GNU Affero General Public License, version 3 only.
-                        It comes with no warranty. Its complete source code, and that of the runner images, is public.
+                        It comes with no warranty. The bundled components have their own licences. See SOURCE.txt in the install folder for release details.
                     </MudText>
                     <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="2" Class="mt-3">
                         @foreach (var (label, url) in Links)
@@ -94,11 +95,20 @@
 @code {
     private const string Source = "https://github.com/offloadr/runner";
 
-    private static readonly (string Label, string Url)[] Links =
+    private static readonly string SourceRef = SourceRevision();
+
+    private static string SourceRevision()
+    {
+        var revision = typeof(About).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .FirstOrDefault(attribute => attribute.Key == "PublicSourceRevision")?.Value;
+        return revision is { Length: 40 } && revision.All(Uri.IsHexDigit) ? revision : "main";
+    }
+
+    private (string Label, string Url)[] Links =>
     [
-        ("Source code", Source),
-        ("Licence", Source + "/blob/main/LICENSE"),
-        ("Third-party notices", Source + "/blob/main/THIRD-PARTY-NOTICES.md"),
+        (SourceRef == "main" ? "Source repository" : "Source code", $"{Source}/tree/{SourceRef}"),
+        ("Licence", $"{Source}/blob/{SourceRef}/LICENSE"),
+        ("Third-party notices", $"{Source}/blob/{SourceRef}/THIRD-PARTY-NOTICES.md"),
     ];
 
     // What the desktop app itself ships; THIRD-PARTY-NOTICES.md lists the same.
