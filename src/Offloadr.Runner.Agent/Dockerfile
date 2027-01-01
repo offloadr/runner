@@ -105,7 +105,12 @@ COPY LICENSE ./LICENSE.txt
 COPY THIRD-PARTY-NOTICES.md ./
 COPY notices/common/ ./notices/common/
 COPY notices/linux/ ./notices/linux/
+# Publication pins the base and passes the anonymous readback digest from
+# publish-images.yml to every target. Never label a release as a local build.
 RUN --mount=type=bind,source=build/linux-materials.py,target=/tmp/linux-materials.py \
+    if [ -n "$BASE_IMAGE_DIGEST" ] && [ -z "$SOURCE_IMAGE" ]; then \
+      echo "A release build requires the verified source bundle" >&2; exit 1; \
+    fi && \
     /opt/venv/bin/python -IS /tmp/linux-materials.py "$EDITOR_RUNTIME" "$SOURCE_REVISION" "$SOURCE_IMAGE"
 
 # Nothing in the image may be owned by a uid or gid without an account, since a future session

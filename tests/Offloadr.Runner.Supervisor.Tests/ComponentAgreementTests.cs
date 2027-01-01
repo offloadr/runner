@@ -33,6 +33,19 @@ public class ComponentAgreementTests
     }
 
     [Test]
+    public void ReplacingTermsDuringReviewCannotRecordStaleAgreement()
+    {
+        using var folder = new TemporaryTerms();
+        Assert.Throws<InvalidDataException>(() => ComponentAgreement.EnsureAccepted(folder.Data, folder.FileName, () =>
+        {
+            File.WriteAllText(folder.FileName, "Replacement terms");
+            return true;
+        }));
+        Assert.That(Directory.Exists(folder.Data), Is.False);
+        Assert.That(ComponentAgreement.EnsureAccepted(folder.Data, folder.FileName, () => false), Is.False);
+    }
+
+    [Test]
     [Platform("Linux")]
     public void AcceptingReplacesALinkWithoutWritingThroughIt()
     {

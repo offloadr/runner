@@ -21,6 +21,10 @@ public static class ComponentAgreement
         if (!ask())
             return false;
 
+        // An update can replace the file while the prompt or viewer is open.
+        if (!terms.AsSpan().SequenceEqual(File.ReadAllBytes(termsFile)))
+            throw new InvalidDataException("The component terms changed during review.");
+
         Directory.CreateDirectory(dataDirectory);
         // Replace the directory entry. Opening an existing receipt for writing
         // could truncate an unrelated file reached through a hard or symbolic link.

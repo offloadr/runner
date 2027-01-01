@@ -127,6 +127,18 @@ jobs:
       - name: Build desktop solution
         run: dotnet build runner.desktop.slnx -warnaserror
 
+      - name: Check the component terms before packaging
+        shell: pwsh
+        run: |
+          $desktop = 'src/Offloadr.Runner.Desktop/bin/Debug'
+          $apps = @(Get-ChildItem $desktop -Recurse -Filter OffloadrRunner.exe)
+          if (-not $apps) { throw 'No built desktop executable.' }
+          $expected = (Get-FileHash notices/windows/Component-terms.txt).Hash
+          foreach ($app in $apps) {
+            $terms = Join-Path $app.DirectoryName 'notices/windows/Component-terms.txt'
+            if ((Get-FileHash $terms).Hash -ne $expected) { throw "Missing or stale component terms at $terms" }
+          }
+
       # An unsigned installer, to try a change. A release signs and packs the published folder itself.
       - name: Publish and pack the installer
         shell: pwsh

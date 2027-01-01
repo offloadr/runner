@@ -101,6 +101,10 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Install anonymous registry client
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq skopeo
       - id: sources
         run: bash build/publish-sources.sh
 
@@ -167,6 +171,15 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Require the verified source bundle
+        env:
+          SOURCE_IMAGE: ${{ needs.sources.outputs.image }}
+        run: |
+          if ! [[ "$SOURCE_IMAGE" =~ ^ghcr\.io/offloadr/runner-comfyui@sha256:[a-f0-9]{64}$ ]]; then
+            echo "::error::Missing or invalid source bundle digest"
+            exit 1
+          fi
 
       # Build on the editor image's current digest, so the image records exactly what it was
       # built from and a later dispatch can tell when that has moved.

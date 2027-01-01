@@ -17,7 +17,13 @@ internal static class ComponentTermsDialog
         {
             return ComponentAgreement.EnsureAccepted(MauiProgram.Paths().Data, file, () => Ask(file));
         }
-        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+        catch (InvalidDataException)
+        {
+            MessageBox(IntPtr.Zero, "The component terms are empty or changed during review. " +
+                "Restart the app to review the installed terms.", "Offloadr Runner", 0x30);
+            return false;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             MessageBox(IntPtr.Zero, "Could not read the component terms or save your choice. " +
                 "Check the installation and your data folder, then try again.", "Offloadr Runner", 0x10);
