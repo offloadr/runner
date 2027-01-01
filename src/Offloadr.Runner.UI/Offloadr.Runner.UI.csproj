@@ -5,6 +5,11 @@
     <RootNamespace>Offloadr.Runner.UI</RootNamespace>
   </PropertyGroup>
 
+  <!-- A local commit or a PR's synthetic merge ref need not be publicly retrievable. -->
+  <ItemGroup Condition="'$(GITHUB_ACTIONS)' == 'true' and '$(GITHUB_REPOSITORY)' == 'offloadr/runner' and '$(GITHUB_REF)' == 'refs/heads/main'">
+    <AssemblyMetadata Include="PublicSourceRevision" Value="$(GITHUB_SHA)" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Offloadr.Runner.Supervisor\Offloadr.Runner.Supervisor.csproj" />
   </ItemGroup>

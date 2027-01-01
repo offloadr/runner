@@ -6,6 +6,7 @@ import runpy
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 root = Path(__file__).resolve().parents[1]
@@ -123,6 +124,23 @@ class LinuxMaterialsTests(unittest.TestCase):
                 output.write(b"changed")
         self.assertEqual(sentinel.read_bytes(), b"keep")
 
+    def test_retry_discards_a_partial_download(self):
+        row = {"origin": "upstream", "url": "https://example.org/archive",
+               "size": "5", "sha256": hashlib.sha256(b"whole").hexdigest()}
+        calls = []
+
+        def download(command, *, stdout, check):
+            calls.append(command)
+            if len(calls) == 1:
+                stdout.write(b"par")
+                raise subprocess.CalledProcessError(28, command)
+            stdout.write(b"whole")
+
+        with patch("subprocess.run", side_effect=download), patch("time.sleep"):
+            sources["fetch"](self.root, (Path("archive"), row))
+        self.assertEqual(len(calls), 2)
+        self.assertEqual((self.root / "archive").read_bytes(), b"whole")
+
     def test_same_wheel_version_with_rebuilt_native_library_is_rejected(self):
         library = self.meta.parents[1] / "some_package.libs/libavcodec.so.62"
         library.parent.mkdir()
@@ -131,6 +149,12 @@ class LinuxMaterialsTests(unittest.TestCase):
         lock = ["editor\tpackage\tversion\tsha256\tpath\n",
                 f"comfyui\tsome-package\t3\t{digest}\tsome_package.libs/libavcodec.so.62\n"]
         materials["verify_native"](self.root, "comfyui", self.inventory(), lock)
+        extra = self.meta.parents[1] / "pillow_heif/codecs/new.so"
+        extra.parent.mkdir(parents=True)
+        extra.write_bytes(b"additional codec")
+        with self.assertRaisesRegex(ValueError, "pillow_heif/codecs/new.so"):
+            materials["verify_native"](self.root, "comfyui", self.inventory(), lock)
+        extra.unlink()
         library.write_bytes(b"relinked")
         with self.assertRaisesRegex(ValueError, "Review native library"):
             materials["verify_native"](self.root, "comfyui", self.inventory(), lock)

@@ -79,8 +79,8 @@ two libraries are under `upstream/`. See `components.txt` and the installed
 wheel license directories for additional credits and license texts.
 
 `native-libraries.tsv` lists the reviewed SHA-256 values for shared libraries
-under the wheels' `.libs` directories, PyAV and OpenCV, with paths relative
-to the virtual environment's `site-packages`. Both OpenCV packages share
+under the wheels' `.libs` directories and inside the reviewed Python
+packages, with paths relative to the virtual environment's `site-packages`. Both OpenCV packages share
 `cv2`. Review the actual library and its build recipe before updating a
 hash, even when the wheel version is unchanged.
 

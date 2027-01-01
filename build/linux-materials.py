@@ -40,17 +40,30 @@ MEDIA_SOURCES = {
 }
 
 
+# Include extension modules and package-local codecs as well as auditwheel's
+# sibling .libs directories. The two OpenCV distributions share cv2.
+WHEEL_MODULES = {
+    "av", "cv2", "numpy", "opencv_contrib_python", "opencv_python", "PIL", "pillow",
+    "pillow_heif", "pillow_jxl", "scipy", "sentencepiece", "torchvision",
+}
+
+
 def native_libraries(root):
     for site in root.glob("opt/venv/lib/python*/site-packages"):
-        for folder in [*site.glob("*.libs"), site / "av", site / "cv2"]:
-            for path in folder.rglob("*.so*"):
-                if not re.search(r"\.so(\.|$)", path.name) or path.is_dir():
-                    continue
-                if path.is_symlink() or not path.resolve().is_relative_to(site.resolve()):
-                    raise ValueError(f"Unexpected native library link: {path}")
-                with path.open("rb") as stream:
-                    digest = hashlib.file_digest(stream, "sha256").hexdigest()
-                yield path.relative_to(site).as_posix(), digest
+        folders = set(site.glob("*.libs")) | {site / name for name in WHEEL_MODULES}
+        candidates = list(site.glob("_pillow_heif*.so*"))
+        for folder in folders:
+            if folder.is_symlink():
+                raise ValueError(f"Unexpected native library directory link: {folder}")
+            candidates.extend(folder.rglob("*.so*"))
+        for path in candidates:
+            if not re.search(r"\.so(\.|$)", path.name) or path.is_dir():
+                continue
+            if path.is_symlink() or not path.resolve().is_relative_to(site.resolve()):
+                raise ValueError(f"Unexpected native library link: {path}")
+            with path.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            yield path.relative_to(site).as_posix(), digest
 
 
 def verify_native(root, editor, rows, lock):

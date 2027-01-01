@@ -24,11 +24,22 @@ foreach ($required in 'common/protobuf-LICENSE.txt', 'common/grpc-dotnet-LICENSE
     'windows/WebView2-LICENSE.txt', 'windows/WebView2-NOTICE.txt', 'windows/Component-terms.txt') {
     if (-not $files.Contains("notices/$required")) { throw "Missing $required." }
 }
-# CI packs before the release tag exists. Recheck the checkout when repacking
-# a signed build so a stale app artifact cannot silently acquire a new source link.
+# Only an official build from main has a public commit we can link to.
+# A local package still identifies the exact checkout for its distributor.
 $revision = git -C $root rev-parse --verify HEAD
 if ($LASTEXITCODE -or $revision -cnotmatch '^[0-9a-f]{40}$') { throw 'Cannot identify the runner source commit.' }
-$source = "Source and build instructions for Offloadr Runner $Version`nhttps://github.com/offloadr/runner/tree/$revision`n"
+$changes = git -C $root status --porcelain --untracked-files=normal
+if ($LASTEXITCODE) { throw 'Cannot verify the runner checkout.' }
+$official = $env:GITHUB_ACTIONS -eq 'true' -and $env:GITHUB_REPOSITORY -eq 'offloadr/runner' -and $env:GITHUB_REF -eq 'refs/heads/main'
+if ($changes -and ($official -or $FullPackage)) { throw 'Packaging requires a clean runner checkout.' }
+if ($official) {
+    if ($revision -cne $env:GITHUB_SHA) { throw 'The runner checkout differs from the release commit.' }
+    $source = "Source and build instructions for Offloadr Runner $Version`nhttps://github.com/offloadr/runner/tree/$revision`n"
+}
+else {
+    $source = "Local build of Offloadr Runner $Version. Obtain the source and build instructions from the builder.`n"
+    if (-not $changes) { $source += "Checkout revision: $revision`n" }
+}
 $files['SOURCE.txt'] = $null
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 # Velopack embeds the full package verbatim. Check after signing, since Setup

@@ -13,6 +13,7 @@ import secrets
 import shutil
 import stat
 import subprocess
+import time
 from urllib.parse import urlsplit
 
 
@@ -112,9 +113,20 @@ def fetch(root, item):
                 with (Path(__file__).parent / row["url"]).open("rb") as source:
                     shutil.copyfileobj(source, output)
             else:
-                subprocess.run(["curl", "--disable", "--fail", "--silent", "--show-error", "--location",
-                                "--proto", "=https", "--retry", "3", "--max-time", "300",
-                                "--max-filesize", row["size"], row["url"]], stdout=output, check=True)
+                # curl cannot rewind redirected stdout on retry. Reset the exclusive
+                # staging file ourselves so a partial response never prefixes the next one.
+                for attempt in range(4):
+                    output.seek(0)
+                    output.truncate()
+                    try:
+                        subprocess.run(["curl", "--disable", "--fail", "--silent", "--show-error", "--location",
+                                        "--proto", "=https", "--max-time", "300", "--max-filesize", row["size"],
+                                        row["url"]], stdout=output, check=True)
+                        break
+                    except subprocess.CalledProcessError:
+                        if attempt == 3:
+                            raise
+                        time.sleep(2 ** attempt)
             if not matches(output, row):
                 raise ValueError(f"Source size or SHA-256 mismatch for {relative}")
 

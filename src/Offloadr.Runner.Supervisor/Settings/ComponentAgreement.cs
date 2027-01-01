@@ -13,14 +13,35 @@ public static class ComponentAgreement
 
         string fingerprint = Convert.ToHexString(SHA256.HashData(terms));
         string receipt = Path.Combine(dataDirectory, "component-terms.sha256");
-        if (File.Exists(receipt) && File.ReadAllText(receipt) == fingerprint)
+        var saved = new FileInfo(receipt);
+        if (saved.Exists && saved.LinkTarget is null && saved.Length == fingerprint.Length &&
+            File.ReadAllText(receipt) == fingerprint)
             return true;
 
         if (!ask())
             return false;
 
         Directory.CreateDirectory(dataDirectory);
-        File.WriteAllText(receipt, fingerprint);
+        // Replace the directory entry. Opening an existing receipt for writing
+        // could truncate an unrelated file reached through a hard or symbolic link.
+        string temporary = Path.Combine(dataDirectory, Path.GetRandomFileName());
+        var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        try
+        {
+            using (stream)
+            using (var writer = new StreamWriter(stream))
+            {
+                writer.Write(fingerprint);
+            }
+
+            File.Move(temporary, receipt, overwrite: true);
+        }
+        catch
+        {
+            File.Delete(temporary);
+            throw;
+        }
+
         return true;
     }
 }

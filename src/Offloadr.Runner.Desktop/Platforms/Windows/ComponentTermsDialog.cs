@@ -17,7 +17,7 @@ internal static class ComponentTermsDialog
         {
             return ComponentAgreement.EnsureAccepted(MauiProgram.Paths().Data, file, () => Ask(file));
         }
-        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
         {
             MessageBox(IntPtr.Zero, "Could not read the component terms or save your choice. " +
                 "Check the installation and your data folder, then try again.", "Offloadr Runner", 0x10);
@@ -39,6 +39,8 @@ internal static class ComponentTermsDialog
                 break;
             if (review != Yes)
                 return false;
+            // Try Notepad and then the registered text viewer. If neither is
+            // available the user can still read the file and return to the prompt.
             if (ComponentTermsViewer.TryOpen(file))
                 break;
             MessageBox(IntPtr.Zero, "Windows could not open a text viewer. You can read the terms with another editor at:\n\n" +

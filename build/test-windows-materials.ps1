@@ -4,7 +4,21 @@ $root = [IO.Directory]::CreateTempSubdirectory().FullName
 try {
     $lib = Join-Path $root 'input/lib/app'
     $parameters = @{ Destination = $lib; Version = '1.2.3' }
-    $script = Join-Path $PSScriptRoot 'windows-materials.ps1'
+    # Run the actual script in a disposable checkout, including the dirty source case.
+    $checkout = Join-Path $root 'checkout'
+    git clone --quiet --local (Split-Path $PSScriptRoot -Parent) $checkout
+    if ($LASTEXITCODE) { throw 'Could not create fixture checkout.' }
+    $script = Join-Path $checkout 'build/windows-materials.ps1'
+    $revision = git -C $checkout rev-parse --verify HEAD
+    if ($LASTEXITCODE) { throw 'Could not read fixture revision.' }
+    $env:GITHUB_ACTIONS = 'false'
+    & $script @parameters
+    $local = Get-Content (Join-Path $lib 'SOURCE.txt') -Raw
+    if ($local -like '*https://*' -or $local -notlike "*$revision*") { throw 'Local build advertises a public commit.' }
+    $env:GITHUB_ACTIONS = 'true'
+    $env:GITHUB_REPOSITORY = 'offloadr/runner'
+    $env:GITHUB_REF = 'refs/heads/main'
+    $env:GITHUB_SHA = $revision
     & $script @parameters
     $package = Join-Path $root 'app.nupkg'
     $sidecar = Join-Path $root 'notices.zip'
@@ -34,8 +48,7 @@ try {
             throw "Companion archive differs at $path"
         }
     }
-    $revision = git -C $PSScriptRoot rev-parse --verify HEAD
-    if ($LASTEXITCODE -or (Get-Content (Join-Path $unpacked 'SOURCE.txt') -Raw).Trim() -cnotlike "*/tree/$revision") {
+    if ((Get-Content (Join-Path $unpacked 'SOURCE.txt') -Raw).Trim() -cnotlike "*/tree/$revision") {
         throw 'Source link does not identify the checkout.'
     }
 
@@ -67,7 +80,15 @@ try {
             if ($_.Exception.Message -notlike '*WebView2-LICENSE.txt*') { throw }
         }
     }
-    Write-Output 'Package, companion, source, missing file and changed file checks passed.'
+    Add-Content (Join-Path $checkout 'src/Offloadr.Runner.Agent/Program.cs') '// local edit'
+    try {
+        & $script @parameters -FullPackage $package
+        throw 'Verifier accepted a dirty checkout.'
+    }
+    catch {
+        if ($_.Exception.Message -notlike 'Packaging requires a clean*') { throw }
+    }
+    Write-Output 'Package, companion, source, dirty checkout, missing and changed file checks passed.'
 }
 finally {
     Remove-Item -LiteralPath $root -Recurse -Force

@@ -32,6 +32,20 @@ public class ComponentAgreementTests
     }
 
     [Test]
+    [Platform("Linux")]
+    public void AcceptingReplacesALinkWithoutWritingThroughIt()
+    {
+        using var folder = new TemporaryTerms();
+        Directory.CreateDirectory(folder.Data);
+        string receipt = Path.Combine(folder.Data, "component-terms.sha256");
+        File.CreateSymbolicLink(receipt, folder.FileName);
+        Assert.That(ComponentAgreement.EnsureAccepted(folder.Data, folder.FileName, () => true), Is.True);
+        Assert.That(File.ReadAllText(folder.FileName), Is.EqualTo("Example terms"));
+        Assert.That(new FileInfo(receipt).LinkTarget, Is.Null);
+        Assert.That(ComponentAgreement.EnsureAccepted(folder.Data, folder.FileName, () => false), Is.True);
+    }
+
+    [Test]
     public void DecliningLeavesTheRunnerStoppedAndChangingTermsRequiresFreshAgreement()
     {
         var root = Directory.CreateTempSubdirectory();

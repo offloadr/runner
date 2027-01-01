@@ -35,6 +35,7 @@ jobs:
       - run: python3 build/test-restore-image-channels.py
       - run: pwsh -NoProfile -File build/test-windows-materials.ps1
       - run: bash -n build/publish-sources.sh
+      - run: python3 build/test-publish-sources.py
       - run: python3 build/test-linux-materials.py
 
   test:

@@ -99,14 +99,14 @@
 
     private static string SourceRevision()
     {
-        var version = typeof(About).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        var revision = version?.Split('+').Last();
+        var revision = typeof(About).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .FirstOrDefault(attribute => attribute.Key == "PublicSourceRevision")?.Value;
         return revision is { Length: 40 } && revision.All(Uri.IsHexDigit) ? revision : "main";
     }
 
     private (string Label, string Url)[] Links =>
     [
-        ("Source code", $"{Source}/tree/{SourceRef}"),
+        (SourceRef == "main" ? "Source repository" : "Source code", $"{Source}/tree/{SourceRef}"),
         ("Licence", $"{Source}/blob/{SourceRef}/LICENSE"),
         ("Third-party notices", $"{Source}/blob/{SourceRef}/THIRD-PARTY-NOTICES.md"),
     ];
