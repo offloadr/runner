@@ -101,13 +101,14 @@ internal static class ComponentTermsDialog
         int availableHeight = ((work.Bottom - work.Top) * 96 / dpi - 56) / 2;
         // On very small work areas, keep one readable line above the
         // buttons and give the rest of the space to the scrollable pane.
-        bool compact = availableHeight < 52 || availableWidth < 128;
-        int margin = compact ? 2 : availableHeight < 110 || availableWidth < 200 ? 5 : 10;
-        int buttonWidth = compact ? 48 : 56;
-        int buttonHeight = compact ? 14 : 17;
-        int gap = compact ? 4 : 6;
+        var (margin, buttonWidth, buttonHeight, gap, textHeight) = (availableWidth, availableHeight) switch
+        {
+            (< 128, _) or (_, < 52) => (1, 48, 12, 4, 12),
+            (< 200, _) or (_, < 110) => (5, 56, 17, 6, 20),
+            _ => (10, 56, 17, 6, 20)
+        };
         int width = Math.Clamp(availableWidth, 2 * (buttonWidth + margin) + gap, 388);
-        int height = Math.Clamp(availableHeight, buttonHeight + 3 * margin + (compact ? 12 : 20), 238);
+        int height = Math.Clamp(availableHeight, buttonHeight + 3 * margin + textHeight, 238);
         int buttonTop = height - margin - buttonHeight;
         int quitLeft = width - margin - buttonWidth;
 
