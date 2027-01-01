@@ -901,13 +901,17 @@ internal sealed class SupervisorEffects(
     /// The check was answered: containers do not get the GPU. False when it only failed (an engine that did
     /// not answer, a check that never finished), which says nothing of the GPU.
     /// </param>
+    /// <param name="AttemptedRunnerImageId">The exact cached runner image Status can retry even if the check failed.</param>
     public sealed record GpuChecked(
         string? Problem,
         FaultKind Kind,
         GpuAccessCheck? Check = null,
         IReadOnlyList<HostGpu>? Inventory = null,
         bool GpuLost = false,
-        string? ProvedRunnerImageId = null);
+        string? AttemptedRunnerImageId = null)
+    {
+        public string? ProvedRunnerImageId => Problem is null ? AttemptedRunnerImageId : null;
+    }
 
     /// <summary>Checks GPU access independently of the editor a session will run.</summary>
     /// <param name="onDownload">Called when the Ubuntu download begins.</param>
@@ -949,7 +953,15 @@ internal sealed class SupervisorEffects(
             catch (ContainerEngineException ex) when (ex.Kind is FaultKind.RegistryUnreachable or FaultKind.ImageUnavailable)
             {
                 onChecking();
-                return await CheckCachedRunnerAsync(request, cancellationToken).ConfigureAwait(false) ?? new GpuChecked(ex.Message, ex.Kind);
+                var fallback = await CheckCachedRunnerAsync(request, cancellationToken).ConfigureAwait(false);
+                if (fallback is null)
+                {
+                    return new GpuChecked(ex.Message, ex.Kind);
+                }
+
+                // If every local image was incompatible, only the Ubuntu pull explains why
+                // we couldn't check the engine. Keep the last attempt available for Status.
+                return CanTryAnotherImage(fallback) ? fallback with { Problem = ex.Message, Kind = ex.Kind } : fallback;
             }
             catch (ContainerEngineException ex)
             {
@@ -986,7 +998,8 @@ internal sealed class SupervisorEffects(
                 log("supervisor: Ubuntu is unavailable. Checking GPU access with a cached runner image.");
             }
 
-            result = await CheckGpuAndInventoryAsync(request, cached.Id, cancellationToken).ConfigureAwait(false);
+            var attempt = await CheckGpuAndInventoryAsync(request, cached.Id, cancellationToken).ConfigureAwait(false);
+            result = attempt with { AttemptedRunnerImageId = cached.Id };
             if (!CanTryAnotherImage(result))
             {
                 break;
@@ -1034,8 +1047,7 @@ internal sealed class SupervisorEffects(
             }
         }
 
-        // A successful Ubuntu check says nothing about an editor image's driver requirements.
-        return proved with { Inventory = inventory, ProvedRunnerImageId = image == GpuCheckImage ? null : image };
+        return proved with { Inventory = inventory };
     }
 
     /// <summary>Proves containers of <paramref name="image"/>, which is here, reach the GPU on that engine.</summary>

@@ -1937,7 +1937,7 @@ public sealed partial class RunnerSupervisor
             Update(view => view with
             {
                 GpuAccess = check,
-                GpuCheckTarget = (request.Engine, found.ProvedRunnerImageId ?? request.RunningImageId ?? request.LaunchImageId),
+                GpuCheckTarget = (request.Engine, found.AttemptedRunnerImageId ?? request.RunningImageId ?? request.LaunchImageId),
             });
         }
 

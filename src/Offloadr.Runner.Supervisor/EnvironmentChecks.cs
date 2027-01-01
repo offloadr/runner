@@ -1,3 +1,4 @@
+using Offloadr.Runner.Supervisor.Containers;
 using Offloadr.Runner.Supervisor.Hardware;
 using Offloadr.Runner.Supervisor.Settings;
 
@@ -73,6 +74,11 @@ public static class EnvironmentChecks
             "GPU inside containers",
             true,
             GpuCount(check.Output) is var count and > 1 ? $"{count} GPUs visible to the runner." : "The runner can use the GPU.",
+            Technical: check.Output),
+        var check when EngineFailureClassifier.ConcernsOneImage(check.Output) => new EnvironmentCheck(
+            "GPU inside containers",
+            null,
+            "The container image could not run the GPU check.",
             Technical: check.Output),
         var check => new EnvironmentCheck(
             "GPU inside containers",

@@ -8711,6 +8711,57 @@ public class RunnerSupervisorTests
     }
 
     [Test]
+    public async Task AGpuCheck_WhenDockerHubIsUnavailable_StatusCanRetryTheExactFailedImage()
+    {
+        _engine.PullFails = true;
+        _engine.PullFailureOutput = "429 Too Many Requests";
+        _engine.AddImage(ComfyUi);
+        _engine.ImageIds[ComfyUi] = "sha256:cached";
+        _engine.GpuCheckOf = _ => new GpuAccessCheck(false, "could not select device driver with capabilities: [[gpu]]");
+        var supervisor = await StartSupervisorAsync();
+        supervisor.RequestStart();
+        await WaitForStateAsync(SupervisorState.Faulted);
+        Assert.That(supervisor.View.Fault?.Kind, Is.EqualTo(FaultKind.GpuUnavailable));
+
+        _engine.GpuCheckOf = null;
+        _engine.RemoveImageNamed(ComfyUi);
+        var retry = await supervisor.CheckGpuAccessAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(retry.Succeeded, Is.True);
+            Assert.That(_engine.GpuCheckImages, Is.EqualTo(new[] { "sha256:cached", "sha256:cached" }));
+            Assert.That(_engine.Pulls, Is.EqualTo(new[] { Ubuntu }));
+        });
+    }
+
+    [TestCase("429 Too Many Requests", FaultKind.RegistryUnreachable)]
+    [TestCase("403 Forbidden", FaultKind.ImageUnavailable)]
+    public async Task AGpuCheck_WhenDockerHubIsUnavailable_KeepsThePullErrorIfEveryCachedImageIsIncompatible(string refusal, FaultKind kind)
+    {
+        _engine.PullFails = true;
+        _engine.PullFailureOutput = refusal;
+        _engine.AddImage(ComfyUi);
+        _engine.ImageIds[ComfyUi] = "sha256:cached";
+        _engine.GpuCheckOf = _ => new GpuAccessCheck(false, "nvidia-container-cli: requirement error: unsatisfied condition: cuda>=13.0");
+        var supervisor = await StartSupervisorAsync();
+        supervisor.RequestStart();
+        await WaitForStateAsync(SupervisorState.Faulted);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(supervisor.View.Fault?.Kind, Is.EqualTo(kind));
+            Assert.That(supervisor.View.Fault?.Detail, Does.Contain(refusal));
+            var status = EnvironmentChecks.GpuInContainers(supervisor.View);
+            Assert.That(status.Ok, Is.Null);
+            Assert.That(status.Fix, Is.EqualTo(FaultAction.None));
+            Assert.That(status.Technical, Does.Contain("cuda>=13.0"));
+            Assert.That(_engine.GpuCheckImages, Is.EqualTo(new[] { "sha256:cached" }));
+            Assert.That(_engine.Pulls, Is.EqualTo(new[] { Ubuntu }));
+        });
+    }
+
+    [Test]
     public async Task AGpuCheck_DoesNotHideALocalDownloadFailureWithACachedRunner()
     {
         _engine.AddImage(ComfyUi);
