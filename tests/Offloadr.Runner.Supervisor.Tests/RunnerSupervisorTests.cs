@@ -928,6 +928,42 @@ public class RunnerSupervisorTests
     }
 
     [Test]
+    public async Task AWakeBeforeRelease_ChecksThePreparedImageById_WhenTheRunningImageNeedsANewerDriver()
+    {
+        _engine.StatusJson = Status(activeSessionId: "");
+        _engine.ImageIds[ComfyUi] = "sha256:running";
+        _engine.ImageIds[ForgeNeo] = "sha256:prepared";
+        var supervisor = await StartSupervisorAsync();
+        await MakeAvailableAsync();
+        await LaunchAsync();
+
+        _engine.OnContainerGpuList = _ =>
+        {
+            // The replacement is here by ID. An external cleanup removed both names.
+            _engine.OnContainerGpuList = null;
+            _engine.RemoveImageNamed(Ubuntu);
+            _engine.RemoveImageNamed(ForgeNeo);
+            _engine.GpuCheckOf = image => image == "sha256:prepared"
+                ? null
+                : new GpuAccessCheck(false, "nvidia-container-cli: requirement error: unsatisfied condition: cuda>=13.0");
+            supervisor.NotifyResumed();
+            return Task.CompletedTask;
+        };
+
+        string[] checksBeforeRelease = [];
+        _link.BeforeNextRelease = () => checksBeforeRelease = _engine.GpuCheckImages.ToArray();
+        await LaunchAsync("forge-neo:neo", ForgeNeo);
+        Assert.Multiple(() =>
+        {
+            // The replacement must pass before release. Later checks can repeat for the launch.
+            Assert.That(checksBeforeRelease.Take(3), Is.EqualTo(new[] { Ubuntu, "sha256:running", "sha256:prepared" }));
+            Assert.That(_engine.GpuCheckImages.Skip(2), Is.All.EqualTo("sha256:prepared"));
+            Assert.That(_engine.Pulls, Is.EqualTo(new[] { Ubuntu, ComfyUi, ForgeNeo }));
+            Assert.That(_engine.Runs.Last().Image, Is.EqualTo("sha256:prepared"));
+        });
+    }
+
+    [Test]
     public async Task TheComputerWakingAsAReplacementsReleaseIsSent_HoldsItBack_UntilTheGpuIsProvedAgain()
     {
         _engine.StatusJson = Status(activeSessionId: "");

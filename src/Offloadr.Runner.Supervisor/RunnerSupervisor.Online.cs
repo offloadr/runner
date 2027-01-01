@@ -1882,7 +1882,8 @@ public sealed partial class RunnerSupervisor
 
             step.Request = new SupervisorEffects.GpuCheckRequest(
                 engine,
-                _ownsContainer && SameEngine(_runningEngine, engine) ? _runningImageId : launchImageId,
+                _ownsContainer && SameEngine(_runningEngine, engine) ? _runningImageId : null,
+                launchImageId,
                 mayDownload,
                 CatalogOf(Credentials(settings))?.Templates ?? BuiltInLaunchPlanCatalog.Templates,
                 settings.SelectedGpuUuid,
@@ -1936,7 +1937,7 @@ public sealed partial class RunnerSupervisor
             Update(view => view with
             {
                 GpuAccess = check,
-                GpuCheckTarget = (request.Engine, found.ProvedRunnerImageId ?? request.LocalImageId),
+                GpuCheckTarget = (request.Engine, found.ProvedRunnerImageId ?? request.RunningImageId ?? request.LaunchImageId),
             });
         }
 
