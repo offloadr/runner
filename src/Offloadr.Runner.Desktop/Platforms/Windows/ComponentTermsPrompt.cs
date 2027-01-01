@@ -76,9 +76,14 @@ internal static class ComponentTermsPrompt
         if (!SystemParametersInfo(getWorkArea, 0, out var work, 0))
             throw new IOException("Windows could not determine the available screen space.");
         int dpi = (int)GetDpiForSystem();
-        int width = Math.Clamp(((work.Right - work.Left) * 96 / dpi - 32) / 2, 220, 388);
-        int height = Math.Clamp(((work.Bottom - work.Top) * 96 / dpi - 56) / 2, 124, 238);
-        const int margin = 10, buttonWidth = 56, buttonHeight = 17, gap = 6;
+        const int buttonWidth = 56, buttonHeight = 17, gap = 6;
+        int availableWidth = ((work.Right - work.Left) * 96 / dpi - 32) / 2;
+        int availableHeight = ((work.Bottom - work.Top) * 96 / dpi - 56) / 2;
+        // At high scaling, give space back to the scrollable pane and keep
+        // both buttons on screen even on a 720p display at 300%.
+        int margin = availableHeight < 110 || availableWidth < 200 ? 5 : 10;
+        int width = Math.Clamp(availableWidth, 2 * (buttonWidth + margin) + gap, 388);
+        int height = Math.Clamp(availableHeight, buttonHeight + 3 * margin + 20, 238);
         int buttonTop = height - margin - buttonHeight;
         int quitLeft = width - margin - buttonWidth;
 

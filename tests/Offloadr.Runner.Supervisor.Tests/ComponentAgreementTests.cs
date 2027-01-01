@@ -44,6 +44,23 @@ public class ComponentAgreementTests
     }
 
     [Test]
+    public void Utf8PreambleDoesNotDisableStrictDecoding()
+    {
+        using var folder = new TemporaryTerms();
+        File.WriteAllBytes(folder.FileName, [0xEF, 0xBB, 0xBF, (byte)'A', 0xE2, 0x82]);
+        Assert.Throws<InvalidDataException>(() => ComponentAgreement.EnsureAccepted(folder.Data, folder.FileName,
+            _ => throw new AssertionException("Prompted with malformed text")));
+        Assert.That(Directory.Exists(folder.Data), Is.False);
+
+        File.WriteAllBytes(folder.FileName, [0xEF, 0xBB, 0xBF, (byte)'A', 0xE2, 0x82, 0xAC]);
+        Assert.That(ComponentAgreement.EnsureAccepted(folder.Data, folder.FileName, text =>
+        {
+            Assert.That(text, Is.EqualTo("A€"));
+            return true;
+        }), Is.True);
+    }
+
+    [Test]
     public void ReplacingTermsDuringReviewCannotRecordStaleAgreement()
     {
         using var folder = new TemporaryTerms();
@@ -77,7 +94,7 @@ public class ComponentAgreementTests
     {
         using var folder = new TemporaryTerms();
         Directory.CreateDirectory(folder.Data);
-        string receipt = Path.Combine(folder.Data, "component-terms-v1.sha256");
+        string receipt = Path.Combine(folder.Data, "component-terms.sha256");
         File.CreateSymbolicLink(receipt, folder.FileName);
         Assert.That(ComponentAgreement.EnsureAccepted(folder.Data, folder.FileName, _ => true), Is.True);
         Assert.That(File.ReadAllText(folder.FileName), Is.EqualTo("Example terms"));
@@ -98,17 +115,18 @@ public class ComponentAgreementTests
         Assert.That(UpdateHandoff.TakeResume(paths), Is.False);
     }
 
-    [Test]
-    public void RestartToUpdateReusesTheDecisionAndPreservesTheOriginalReceipt()
+    [TestCase("Example terms")]
+    [TestCase("Example terms\r\n")]
+    public void RestartToUpdateReusesTheDecisionAndPreservesTheOriginalReceipt(string installedText)
     {
         using var folder = new TemporaryTerms();
         var paths = new SupervisorPaths(folder.Data);
         Assert.That(ComponentAgreement.EnsureAccepted(paths.Data, folder.FileName, _ => true), Is.True);
-        string receipt = Path.Combine(paths.Data, "component-terms-v1.sha256");
+        string receipt = Path.Combine(paths.Data, "component-terms.sha256");
         string accepted = File.ReadAllText(receipt);
 
         UpdateHandoff.Save(paths, runnerWanted: true);
-        File.WriteAllText(folder.FileName, "Example terms\r\n");
+        File.WriteAllText(folder.FileName, installedText);
         Assert.That(ComponentAgreement.EnsureAccepted(paths.Data, folder.FileName,
             _ => throw new AssertionException("Unexpected prompt on update")), Is.True);
         Assert.That(File.ReadAllText(receipt), Is.EqualTo(accepted));
@@ -124,7 +142,7 @@ public class ComponentAgreementTests
         File.WriteAllText(Path.Combine(folder.Data, "component-terms-v0.sha256"), new string('A', 64));
         bool Accept(bool choice) => ComponentAgreement.EnsureAccepted(folder.Data, folder.FileName, _ => choice);
         Assert.That(Accept(false), Is.False);
-        File.WriteAllText(Path.Combine(folder.Data, "component-terms-v1.sha256"), new string('X', 64));
+        File.WriteAllText(Path.Combine(folder.Data, "component-terms.sha256"), new string('X', 64));
         Assert.That(Accept(false), Is.False);
         Assert.That(Accept(true), Is.True);
         Assert.That(Accept(false), Is.True);

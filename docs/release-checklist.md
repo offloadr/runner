@@ -99,13 +99,13 @@ RUNNER_REAL_API_ORIGIN=<environment-origin> dotnet test tests/Offloadr.Runner.Su
   Check a clean install and an update from the last release, including a delta
   when available. Compare the installed files to the notices ZIP.
 - Review changes to `notices/windows/Component-terms.txt`. If a release adds
-  new obligations, bump the receipt revision in `ComponentAgreement` and
-  update the corresponding tests. Keep the revision for package version
-  and formatting changes.
+  new obligations, choose a new receipt filename in `ComponentAgreement`
+  and update the corresponding tests. Keep the same filename for package
+  version and formatting changes.
 - On first launch, check that the terms appear in a scrollable, read-only
   pane with a white background in the default Windows theme. Scroll to the
-  last line and compare it with the installed file. At 200% scaling on a
-  1366 × 768 display, check that the text and both buttons remain accessible.
+  last line and compare it with the installed file. At 300% scaling on a
+  1280 × 720 display, check that the text and both buttons remain accessible.
   Quit, Escape and closing the window should each exit without starting a
   runner or saving agreement. On a fresh prompt, Enter should accept without
   scrolling. Uninstall must work without agreement.

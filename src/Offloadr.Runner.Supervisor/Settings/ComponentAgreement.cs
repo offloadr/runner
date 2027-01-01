@@ -6,9 +6,9 @@ namespace Offloadr.Runner.Supervisor.Settings;
 /// <summary>Remember agreement to the shipped component terms only for this user's data folder.</summary>
 public static class ComponentAgreement
 {
-    // Bump this revision for new obligations. Package versions and formatting
-    // can change without asking again. Keep the hash of what this user saw.
-    private const string ReceiptName = "component-terms-v1.sha256";
+    // Keep the original receipt across updates, including package version and
+    // layout changes. Choose a new filename if the agreement adds obligations.
+    private const string ReceiptName = "component-terms.sha256";
 
     public static bool EnsureAccepted(string dataDirectory, string termsFile, Func<string, bool> ask)
     {
@@ -18,7 +18,10 @@ public static class ComponentAgreement
         if (terms.Length == 0)
             throw new InvalidDataException("The component terms are missing.");
 
-        using var reader = new StreamReader(terms, new UTF8Encoding(false, true));
+        // Consume an optional UTF-8 preamble without letting auto-detection
+        // switch to a decoder that silently replaces malformed input.
+        var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true);
+        using var reader = new StreamReader(terms, utf8, detectEncodingFromByteOrderMarks: false);
         string text;
         try
         {
