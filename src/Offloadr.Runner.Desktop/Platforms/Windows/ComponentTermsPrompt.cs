@@ -12,6 +12,7 @@ internal static class ComponentTermsPrompt
     private const uint WmInitDialog = 0x0110;
     private const uint WmCommand = 0x0111;
     private const uint WmClose = 0x0010;
+    private const uint WmCtlColorStatic = 0x0138;
 
     public static bool Show(string text)
     {
@@ -20,6 +21,16 @@ internal static class ComponentTermsPrompt
         string display = text.ReplaceLineEndings("\r\n");
         nint OnMessage(nint dialog, uint message, nuint wParam, nint lParam)
         {
+            // Read-only edits inherit the gray dialog face. Use the standard
+            // document colors, including the user's high-contrast palette.
+            if (message == WmCtlColorStatic && lParam == GetDlgItem(dialog, IdTerms))
+            {
+                const int window = 5, windowText = 8;
+                SetBkColor((nint)wParam, GetSysColor(window));
+                SetTextColor((nint)wParam, GetSysColor(windowText));
+                return GetSysColorBrush(window);
+            }
+
             if (message == WmInitDialog)
             {
                 if (!SetDlgItemText(dialog, IdTerms, display) ||
@@ -57,7 +68,7 @@ internal static class ComponentTermsPrompt
         const uint caption = 0x00C00000, systemMenu = 0x00080000, modalFrame = 0x80, setFont = 0x40, center = 0x800;
         const uint child = 0x40000000, visible = 0x10000000, tabStop = 0x10000, verticalScroll = 0x200000;
         const uint defaultButton = 1, multiLine = 4, autoScroll = 0x40, readOnly = 0x800, border = 0x800000;
-        const ushort button = 0x80, edit = 0x81, label = 0x82;
+        const ushort button = 0x80, edit = 0x81;
         // This unowned startup dialog is centered on the primary work area.
         // Leave room for the frame and title at the system DPI. Two logical
         // pixels per dialog unit is a conservative allowance for 9pt Segoe UI.
@@ -67,32 +78,27 @@ internal static class ComponentTermsPrompt
         int dpi = (int)GetDpiForSystem();
         int width = Math.Clamp(((work.Right - work.Left) * 96 / dpi - 32) / 2, 220, 388);
         int height = Math.Clamp(((work.Bottom - work.Top) * 96 / dpi - 56) / 2, 124, 238);
-        int contentWidth = width - 24;
-        int buttonTop = height - 29;
-        int noteTop = buttonTop - (width < 300 ? 34 : 26);
+        const int margin = 10, buttonWidth = 56, buttonHeight = 17, gap = 6;
+        int buttonTop = height - margin - buttonHeight;
+        int quitLeft = width - margin - buttonWidth;
 
         using var buffer = new MemoryStream();
         using var writer = new BinaryWriter(buffer);
 
         writer.Write(caption | systemMenu | modalFrame | setFont | center);
         writer.Write(0); // Extended style
-        writer.Write((ushort)5); // Controls
+        writer.Write((ushort)3); // Controls
         Bounds(0, 0, width, height);
         writer.Write(0); // No menu, default dialog class
         Text("Offloadr Runner — Component terms");
         writer.Write((ushort)9);
         Text("Segoe UI");
 
-        Control(label, 0, 0, 12, 10, contentWidth, 20,
-            "Choosing Accept means you agree to the Microsoft and NVIDIA component terms below.");
-        // The first tab stop gets initial focus, including after an update.
-        Control(button, IdOk, tabStop | defaultButton, width - 142, buttonTop, 62, 18, "&Accept");
-        Control(button, IdCancel, tabStop, width - 74, buttonTop, 62, 18, "&Decline");
+        // The first tab stop gets initial focus.
+        Control(button, IdOk, tabStop | defaultButton, quitLeft - gap - buttonWidth, buttonTop, buttonWidth, buttonHeight, "&Accept");
+        Control(button, IdCancel, tabStop, quitLeft, buttonTop, buttonWidth, buttonHeight, "&Quit");
         Control(edit, IdTerms, tabStop | border | verticalScroll | multiLine | autoScroll | readOnly,
-            12, 32, contentWidth, noteTop - 39, "");
-        Control(label, 0, 0, 12, noteTop, contentWidth, buttonTop - noteTop - 2,
-            "Declining closes the app. If an update left a container running, end your session " +
-            "and stop offloadr-runner in Docker Desktop or Podman Desktop.");
+            margin, margin, width - 2 * margin, buttonTop - 2 * margin, "");
         return buffer.ToArray();
 
         void Control(ushort type, ushort id, uint style, int x, int y, int width, int height, string title)
@@ -136,6 +142,18 @@ internal static class ComponentTermsPrompt
 
     [DllImport("user32.dll")]
     private static extern uint GetDpiForSystem();
+
+    [DllImport("user32.dll")]
+    private static extern uint GetSysColor(int index);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetSysColorBrush(int index);
+
+    [DllImport("gdi32.dll")]
+    private static extern uint SetBkColor(nint dc, uint color);
+
+    [DllImport("gdi32.dll")]
+    private static extern uint SetTextColor(nint dc, uint color);
 
     private delegate nint DialogProc(nint dialog, uint message, nuint wParam, nint lParam);
 

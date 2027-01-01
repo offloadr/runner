@@ -31,8 +31,8 @@ Nothing here limits rights granted by open-source licenses or mandatory law.
 | Win2D | MIT (see Win2D-LICENSE.txt) |
 
 Read `notices/windows/Component-terms.txt` before using the proprietary components.
-The app asks on first use and when these terms change. Setup and the full
-update contain these materials. Each Windows release also provides a notices ZIP.
+The app remembers your acceptance for your Windows account across updates
+to the same agreement. Setup and the full update contain these materials. Each Windows release also provides a notices ZIP.
 
 The Microsoft Edge WebView2 Runtime, Docker and the NVIDIA driver are not part of the app; they are installed separately, under their own terms.
 

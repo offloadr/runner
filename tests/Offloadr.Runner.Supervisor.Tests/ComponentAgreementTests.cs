@@ -77,7 +77,7 @@ public class ComponentAgreementTests
     {
         using var folder = new TemporaryTerms();
         Directory.CreateDirectory(folder.Data);
-        string receipt = Path.Combine(folder.Data, "component-terms.sha256");
+        string receipt = Path.Combine(folder.Data, "component-terms-v1.sha256");
         File.CreateSymbolicLink(receipt, folder.FileName);
         Assert.That(ComponentAgreement.EnsureAccepted(folder.Data, folder.FileName, _ => true), Is.True);
         Assert.That(File.ReadAllText(folder.FileName), Is.EqualTo("Example terms"));
@@ -86,7 +86,7 @@ public class ComponentAgreementTests
     }
 
     [Test]
-    public void DecliningAnUpdateLeavesTheHandoffForTheNextAcceptedStart()
+    public void QuittingBeforeFirstUseLeavesTheHandoffUntouched()
     {
         using var folder = new TemporaryTerms();
         var paths = new SupervisorPaths(folder.Data);
@@ -99,31 +99,48 @@ public class ComponentAgreementTests
     }
 
     [Test]
-    public void DecliningSkipsStartupAndChangingTermsRequiresFreshAgreement()
+    public void RestartToUpdateReusesTheDecisionAndPreservesTheOriginalReceipt()
     {
-        var root = Directory.CreateTempSubdirectory();
-        try
-        {
-            string terms = Path.Combine(root.FullName, "terms.txt");
-            string data = Path.Combine(root.FullName, "user");
-            bool Accept(bool choice) => ComponentAgreement.EnsureAccepted(data, terms, _ => choice);
-            Assert.Throws<FileNotFoundException>(() => Accept(true));
-            File.WriteAllText(terms, "");
-            Assert.Throws<InvalidDataException>(() => Accept(true));
-            File.WriteAllText(terms, "Version one");
-            Assert.That(Accept(false), Is.False);
-            Assert.That(Directory.Exists(data), Is.False);
-            Assert.That(Accept(true), Is.True);
-            Assert.That(ComponentAgreement.EnsureAccepted(data, terms, _ => throw new AssertionException("Unexpected prompt")), Is.True);
-            Assert.That(ComponentAgreement.EnsureAccepted(root.FullName, terms, _ => false), Is.False);
-            File.WriteAllText(terms, "Version two");
-            Assert.That(Accept(false), Is.False);
-            Assert.That(Accept(false), Is.False);
-            Assert.That(Accept(true), Is.True);
-        }
-        finally
-        {
-            root.Delete(recursive: true);
-        }
+        using var folder = new TemporaryTerms();
+        var paths = new SupervisorPaths(folder.Data);
+        Assert.That(ComponentAgreement.EnsureAccepted(paths.Data, folder.FileName, _ => true), Is.True);
+        string receipt = Path.Combine(paths.Data, "component-terms-v1.sha256");
+        string accepted = File.ReadAllText(receipt);
+
+        UpdateHandoff.Save(paths, runnerWanted: true);
+        File.WriteAllText(folder.FileName, "Example terms\r\n");
+        Assert.That(ComponentAgreement.EnsureAccepted(paths.Data, folder.FileName,
+            _ => throw new AssertionException("Unexpected prompt on update")), Is.True);
+        Assert.That(File.ReadAllText(receipt), Is.EqualTo(accepted));
+        Assert.That(UpdateHandoff.TakeResume(paths), Is.True);
+        Assert.That(UpdateHandoff.TakeResume(paths), Is.False);
+    }
+
+    [Test]
+    public void OnlyTheCurrentUsersValidReceiptForThisAgreementIsRemembered()
+    {
+        using var folder = new TemporaryTerms();
+        Directory.CreateDirectory(folder.Data);
+        File.WriteAllText(Path.Combine(folder.Data, "component-terms-v0.sha256"), new string('A', 64));
+        bool Accept(bool choice) => ComponentAgreement.EnsureAccepted(folder.Data, folder.FileName, _ => choice);
+        Assert.That(Accept(false), Is.False);
+        File.WriteAllText(Path.Combine(folder.Data, "component-terms-v1.sha256"), new string('X', 64));
+        Assert.That(Accept(false), Is.False);
+        Assert.That(Accept(true), Is.True);
+        Assert.That(Accept(false), Is.True);
+        string other = Path.Combine(folder.Data, "other");
+        Assert.That(ComponentAgreement.EnsureAccepted(other, folder.FileName, _ => false), Is.False);
+    }
+
+    [Test]
+    public void MissingOrEmptyTermsPreventStartupEvenAfterAcceptance()
+    {
+        using var folder = new TemporaryTerms();
+        bool Accept() => ComponentAgreement.EnsureAccepted(folder.Data, folder.FileName, _ => true);
+        Assert.That(Accept(), Is.True);
+        File.WriteAllText(folder.FileName, "");
+        Assert.Throws<InvalidDataException>(() => Accept());
+        File.Delete(folder.FileName);
+        Assert.Throws<FileNotFoundException>(() => Accept());
     }
 }

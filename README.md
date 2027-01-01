@@ -20,7 +20,7 @@ You also need a personal runner key, which you create under Settings in the Offl
 
 1. Install [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/) with the WSL 2 backend, and a current [NVIDIA driver](https://www.nvidia.com/en-us/drivers/).
 2. Review the [component terms](notices/windows/Component-terms.txt) and [third-party notices](THIRD-PARTY-NOTICES.md). Download `OffloadrRunner-Setup.exe` from the [latest release](https://github.com/offloadr/runner/releases/latest) and run it. It installs the app for your Windows account, without administrator rights, and adds it to the Start menu.
-3. On first launch and when the component terms change, the app shows the full text in a scrollable window. Choose **Accept** or press Enter to continue. **Decline**, Escape and closing the window exit the app. After acceptance, setup checks Docker and the GPU, with links to fix what is missing. Paste your runner key, choose your models folder and whether the runner may download models, and press Save and start.
+3. On first launch, review the component terms and choose **Accept** to continue or **Quit** to exit. The app remembers your choice to accept across updates. Setup checks Docker and the GPU, with links to fix what is missing. Paste your runner key, choose your models folder and whether the runner may download models, and press Save and start.
 4. The first start downloads the runner image for your editor, several gigabytes. Once the runner runs, open your editor in Offloadr; the work runs on this computer.
 
 The app needs the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), which Windows 11 includes; on Windows 10, install it if the app's window stays blank.

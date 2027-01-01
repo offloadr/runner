@@ -6,26 +6,18 @@ namespace Offloadr.Runner.Supervisor.Settings;
 /// <summary>Remember agreement to the shipped component terms only for this user's data folder.</summary>
 public static class ComponentAgreement
 {
+    // Bump this revision for new obligations. Package versions and formatting
+    // can change without asking again. Keep the hash of what this user saw.
+    private const string ReceiptName = "component-terms-v1.sha256";
+
     public static bool EnsureAccepted(string dataDirectory, string termsFile, Func<string, bool> ask)
     {
-        string receipt = Path.Combine(dataDirectory, "component-terms.sha256");
-        var saved = new FileInfo(receipt);
-        string? previous = saved.Exists && saved.LinkTarget is null && saved.Length == SHA256.HashSizeInBytes * 2
-            ? File.ReadAllText(receipt)
-            : null;
-
         // On Windows keep the installed file open for other readers only. An update
-        // cannot replace it between hashing and either acceptance decision.
+        // cannot replace it while the user is reading it.
         using var terms = new FileStream(termsFile, FileMode.Open, FileAccess.Read, FileShare.Read);
         if (terms.Length == 0)
             throw new InvalidDataException("The component terms are missing.");
 
-        string fingerprint = Convert.ToHexString(SHA256.HashData(terms));
-        if (previous == fingerprint)
-            return true;
-
-        // Display the same file we fingerprinted, even if the install path changes.
-        terms.Position = 0;
         using var reader = new StreamReader(terms, new UTF8Encoding(false, true));
         string text;
         try
@@ -40,6 +32,14 @@ public static class ComponentAgreement
         if (string.IsNullOrWhiteSpace(text) || text.Contains('\0'))
             throw new InvalidDataException("The component terms cannot be displayed.");
 
+        string receipt = Path.Combine(dataDirectory, ReceiptName);
+        var saved = new FileInfo(receipt);
+        if (saved.Exists && saved.LinkTarget is null && saved.Length == SHA256.HashSizeInBytes * 2 &&
+            File.ReadAllBytes(receipt).All(b => char.IsAsciiHexDigit((char)b)))
+            return true;
+
+        terms.Position = 0;
+        string fingerprint = Convert.ToHexString(SHA256.HashData(terms));
         if (!ask(text))
             return false;
 
