@@ -3,6 +3,7 @@
 param(
     [Parameter(Mandatory)][string]$Destination,
     [Parameter(Mandatory)][string]$Version,
+    [switch]$CheckStaged,
     [string]$FullPackage,
     [string]$Installer,
     [string]$Companion
@@ -31,7 +32,7 @@ if ($LASTEXITCODE -or $revision -cnotmatch '^[0-9a-f]{40}$') { throw 'Cannot ide
 $changes = git -C $root status --porcelain --untracked-files=normal
 if ($LASTEXITCODE) { throw 'Cannot verify the runner checkout.' }
 $official = $env:GITHUB_ACTIONS -eq 'true' -and $env:GITHUB_REPOSITORY -eq 'offloadr/runner' -and $env:GITHUB_REF -eq 'refs/heads/main'
-if ($changes -and ($official -or $FullPackage)) { throw 'Packaging requires a clean runner checkout.' }
+if ($changes -and ($official -or $CheckStaged -or $FullPackage)) { throw 'Packaging requires a clean runner checkout.' }
 if ($official) {
     if ($revision -cne $env:GITHUB_SHA) { throw 'The runner checkout differs from the release commit.' }
     $source = "Source and build instructions for Offloadr Runner $Version`nhttps://github.com/offloadr/runner/tree/$revision`n"
@@ -73,7 +74,13 @@ try {
         $file = Join-Path $Destination $path
         [byte[]]$expected = if ($files[$path]) { ,([IO.File]::ReadAllBytes($files[$path])) } else { ,([Text.Encoding]::UTF8.GetBytes($source)) }
         if ($expected.Length -eq 0) { throw "Empty distribution material $path." }
-        if ($package) {
+        if ($CheckStaged) {
+            $actual = [Security.Cryptography.SHA256]::HashData([IO.File]::ReadAllBytes($file))
+            if ([Convert]::ToHexString($actual) -ne [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($expected))) {
+                throw "Incorrect staged distribution material: $path"
+            }
+        }
+        elseif ($package) {
             $entries = @($package.Entries | Where-Object { $_.FullName -eq "lib/app/$path" })
             if ($entries.Count -ne 1) { throw "Expected one copy of $path in the update." }
             $stream = $entries[0].Open()

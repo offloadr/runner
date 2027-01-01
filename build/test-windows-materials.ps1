@@ -1,5 +1,9 @@
 # A synthetic full package exercises the same verifier used after signing in release builds.
 $ErrorActionPreference = 'Stop'
+$originalEnvironment = @{}
+foreach ($name in 'GITHUB_ACTIONS', 'GITHUB_SHA', 'GITHUB_REF', 'GITHUB_REPOSITORY') {
+    $originalEnvironment[$name] = [Environment]::GetEnvironmentVariable($name)
+}
 $root = [IO.Directory]::CreateTempSubdirectory().FullName
 try {
     $lib = Join-Path $root 'input/lib/app'
@@ -20,6 +24,7 @@ try {
     $env:GITHUB_REF = 'refs/heads/main'
     $env:GITHUB_SHA = $revision
     & $script @parameters
+    & $script @parameters -CheckStaged
     $package = Join-Path $root 'app.nupkg'
     $sidecar = Join-Path $root 'notices.zip'
     [IO.Compression.ZipFile]::CreateFromDirectory((Join-Path $root 'input'), $package)
@@ -56,6 +61,13 @@ try {
     $sourcePath = Join-Path $lib 'SOURCE.txt'
     $original = [IO.File]::ReadAllBytes($sourcePath)
     [IO.File]::WriteAllText($sourcePath, "Source and build instructions for Offloadr Runner 1.2.3`nhttps://github.com/offloadr/runner/tree/$('a' * 40)`n")
+    try {
+        & $script @parameters -CheckStaged
+        throw 'Pre-sign check accepted stale source.'
+    }
+    catch {
+        if ($_.Exception.Message -notlike '*SOURCE.txt*') { throw }
+    }
     $stale = Join-Path $root 'stale.nupkg'
     [IO.Compression.ZipFile]::CreateFromDirectory((Join-Path $root 'input'), $stale)
     try {
@@ -82,7 +94,7 @@ try {
     }
     Add-Content (Join-Path $checkout 'src/Offloadr.Runner.Agent/Program.cs') '// local edit'
     try {
-        & $script @parameters -FullPackage $package
+        & $script @parameters -CheckStaged
         throw 'Verifier accepted a dirty checkout.'
     }
     catch {
@@ -91,5 +103,8 @@ try {
     Write-Output 'Package, companion, source, dirty checkout, missing and changed file checks passed.'
 }
 finally {
+    foreach ($name in $originalEnvironment.Keys) {
+        [Environment]::SetEnvironmentVariable($name, $originalEnvironment[$name])
+    }
     Remove-Item -LiteralPath $root -Recurse -Force
 }

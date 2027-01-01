@@ -55,6 +55,9 @@ else {
 
 if (-not $Pack) { return }
 
+# Verify both freshly published folders and downloaded CI artifacts before signing.
+& (Join-Path $PSScriptRoot 'windows-materials.ps1') -Destination $publishDir -Version $Version -CheckStaged
+
 Push-Location $repository
 try {
     dotnet tool restore

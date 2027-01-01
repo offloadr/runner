@@ -29,12 +29,14 @@ internal static class ComponentTermsDialog
     {
         // A request to view the terms is separate from the decision to agree.
         const string title = "Offloadr Runner — component terms";
+        const string exitNotice = "Exiting closes this app. A container left running by an update can continue without the tray icon. " +
+            "To stop it, end your session and stop offloadr-runner in Docker Desktop or Podman Desktop.";
         while (true)
         {
             int review = MessageBox(IntPtr.Zero,
                 "This app includes proprietary Microsoft software and uses GPU containers with NVIDIA software.\n\n" +
                 "Open the component terms before deciding? You can also find them in the install folder under notices\\windows.\n\n" +
-                "Choose Cancel to exit without agreeing.", title, YesNoCancel);
+                "Choose Cancel to exit without agreeing.\n\n" + exitNotice, title, YesNoCancel);
             if (review == No)
                 break;
             if (review != Yes)
@@ -49,7 +51,7 @@ internal static class ComponentTermsDialog
 
         return MessageBox(IntPtr.Zero,
             "Do you agree to the component terms for the Microsoft software in this app and the NVIDIA software in its GPU containers?\n\n" +
-            "These terms preserve your open-source rights. Choose No to exit without agreeing.",
+            "These terms preserve your open-source rights. Choose No to exit without agreeing.\n\n" + exitNotice,
             title, YesNo | DefaultNo) == Yes;
     }
 

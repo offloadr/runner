@@ -76,7 +76,7 @@ To set it up once:
 
 To rehearse, run the workflow with *Dry run* ticked: it builds, signs, packs and checks the signatures like a release, keeps the installer as a workflow artifact, and makes no tag or release.
 
-To sign or check locally, sign in with `az login` as someone who also has the signer role on the certificate profile, write the same three values to a `metadata.json` (`Endpoint`, `CodeSigningAccountName`, `CertificateProfileName`) and run `build/publish-windows.ps1 -Pack -AzureTrustedSignFile metadata.json`, then `build/verify-windows-signatures.ps1 -ReleasesDir artifacts/releases/windows-win-x64 -Expect Signed`.
+To sign or check locally, sign in with `az login` as someone who also has the signer role on the certificate profile, write the same three values outside the clean checkout to `$HOME/metadata.json` (`Endpoint`, `CodeSigningAccountName`, `CertificateProfileName`) and run `build/publish-windows.ps1 -Pack -AzureTrustedSignFile "$HOME/metadata.json"`, then `build/verify-windows-signatures.ps1 -ReleasesDir artifacts/releases/windows-win-x64 -Expect Signed`.
 
 ## 3. Automated checks worth running here
 
@@ -98,8 +98,15 @@ RUNNER_REAL_API_ORIGIN=<environment-origin> dotnet test tests/Offloadr.Runner.Su
 - Inspect the Windows release's setup and full package, notices ZIP and source link.
   Check a clean install and an update from the last release, including a delta
   when available. Compare the installed files to the notices ZIP. Check that
-  declining leaves the runner stopped, agreement survives restart for that
-  user and changed terms prompt again. Uninstall must work without agreement.
+  declining on a fresh install exits without starting a runner. Agreement
+  must survive restart for that user and changed terms must prompt again.
+  Uninstall must work without agreement.
+- Restart to update during a session. Decline the changed terms. The new
+  app should exit without taking over or stopping the existing container.
+  Check that the prompt explains how to stop it without accepting. End the
+  session in the web app, then stop `offloadr-runner` in Docker Desktop or
+  Podman Desktop. On a separate run, accept after declining and confirm
+  the app reconnects to the existing runner without starting another one.
 - For each published Linux digest, check the [source bundle and notices](../notices/linux/README.md)
   without starting the runner. Record the runner and editor revisions and
   bundle digest. Check new third-party materials against the shipped files.

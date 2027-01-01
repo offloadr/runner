@@ -1,3 +1,4 @@
+using Offloadr.Runner.Supervisor.Hosting;
 using Offloadr.Runner.Supervisor.Settings;
 
 namespace Offloadr.Runner.Supervisor.Tests;
@@ -46,7 +47,20 @@ public class ComponentAgreementTests
     }
 
     [Test]
-    public void DecliningLeavesTheRunnerStoppedAndChangingTermsRequiresFreshAgreement()
+    public void DecliningAnUpdateLeavesTheHandoffForTheNextAcceptedStart()
+    {
+        using var folder = new TemporaryTerms();
+        var paths = new SupervisorPaths(folder.Data);
+        UpdateHandoff.Save(paths, runnerWanted: true);
+        Assert.That(ComponentAgreement.EnsureAccepted(paths.Data, folder.FileName, () => false), Is.False);
+        Assert.That(File.Exists(paths.ResumeAfterUpdate), Is.True);
+        Assert.That(ComponentAgreement.EnsureAccepted(paths.Data, folder.FileName, () => true), Is.True);
+        Assert.That(UpdateHandoff.TakeResume(paths), Is.True);
+        Assert.That(UpdateHandoff.TakeResume(paths), Is.False);
+    }
+
+    [Test]
+    public void DecliningSkipsStartupAndChangingTermsRequiresFreshAgreement()
     {
         var root = Directory.CreateTempSubdirectory();
         try
