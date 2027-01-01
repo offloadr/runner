@@ -8671,6 +8671,9 @@ public class RunnerSupervisorTests
     [TestCase("dial tcp: connection refused")]
     [TestCase("429 Too Many Requests")]
     [TestCase("403 Forbidden")]
+    [TestCase("408 Request Timeout")]
+    [TestCase("504 Gateway Timeout")]
+    [TestCase("504 Gateway Time-out")]
     public async Task AGpuCheck_WhenDockerHubIsUnavailable_UsesTheExactCachedRunnerWithoutPullingIt(string refusal)
     {
         _plans.Plan = ControlPlanePlan("comfyui-latest");

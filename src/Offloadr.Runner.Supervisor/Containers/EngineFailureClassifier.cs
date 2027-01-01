@@ -81,8 +81,11 @@ public static partial class EngineFailureClassifier
         "unexpected eof",
         "proxyconnect",
         "temporary failure in name resolution",
-        "503 service unavailable",
+        "408 request timeout",
         "502 bad gateway",
+        "503 service unavailable",
+        "504 gateway timeout",
+        "504 gateway time-out",
     ];
 
     /// <summary>
