@@ -1,34 +1,56 @@
 using System.Security.Cryptography;
+using System.Text;
 
 namespace Offloadr.Runner.Supervisor.Settings;
 
 /// <summary>Remember agreement to the shipped component terms only for this user's data folder.</summary>
 public static class ComponentAgreement
 {
-    public static bool EnsureAccepted(string dataDirectory, string termsFile, Func<bool> ask)
+    internal const int MaximumTermsBytes = 1024 * 1024;
+
+    // Bump only for new obligations. The digest identifies the original
+    // document, even across package version and formatting changes.
+    private const string AgreementRevision = "v1:";
+
+    public static bool EnsureAccepted(string dataDirectory, string termsFile, Func<string, bool> ask)
     {
-        string receipt = Path.Combine(dataDirectory, "component-terms.sha256");
-        var saved = new FileInfo(receipt);
-        string? previous = saved.Exists && saved.LinkTarget is null && saved.Length == SHA256.HashSizeInBytes * 2
-            ? File.ReadAllText(receipt)
-            : null;
-
         // On Windows keep the installed file open for other readers only. An update
-        // cannot replace it between hashing and either acceptance decision.
+        // cannot replace it while the user is reading it.
         using var terms = new FileStream(termsFile, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (terms.Length == 0)
-            throw new InvalidDataException("The component terms are missing.");
 
-        string fingerprint = Convert.ToHexString(SHA256.HashData(terms));
-        if (previous == fingerprint)
+        // Decode and fingerprint a single snapshot. The optional UTF-8
+        // preamble is part of the receipt but not the displayed text.
+        byte[] snapshot = ReadTerms(terms);
+        ReadOnlySpan<byte> content = snapshot;
+        if (content.StartsWith(Encoding.UTF8.Preamble))
+            content = content[Encoding.UTF8.Preamble.Length..];
+
+        string text;
+        try
+        {
+            text = new UTF8Encoding(false, throwOnInvalidBytes: true).GetString(content);
+        }
+        catch (DecoderFallbackException error)
+        {
+            throw new InvalidDataException("The component terms are not valid text.", error);
+        }
+
+        if (string.IsNullOrWhiteSpace(text) || text.Contains('\0'))
+            throw new InvalidDataException("The component terms cannot be displayed.");
+
+        string receipt = Path.Combine(dataDirectory, "component-terms.sha256");
+        if (HasCurrentReceipt(receipt))
             return true;
 
-        if (!ask())
+        if (!ask(text))
             return false;
 
         // Also check the path on filesystems that allow replacing an open file.
-        if (fingerprint != Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(termsFile))))
-            throw new InvalidDataException("The component terms changed during review.");
+        using (var installed = File.OpenRead(termsFile))
+        {
+            if (!snapshot.AsSpan().SequenceEqual(ReadTerms(installed)))
+                throw new InvalidDataException("The component terms changed during review.");
+        }
 
         Directory.CreateDirectory(dataDirectory);
         // Replace the directory entry. Opening an existing receipt for writing
@@ -40,7 +62,7 @@ public static class ComponentAgreement
             using (stream)
             using (var writer = new StreamWriter(stream))
             {
-                writer.Write(fingerprint);
+                writer.Write(AgreementRevision + Convert.ToHexString(SHA256.HashData(snapshot)));
             }
 
             File.Move(temporary, receipt, overwrite: true);
@@ -52,5 +74,34 @@ public static class ComponentAgreement
         }
 
         return true;
+    }
+
+    private static bool HasCurrentReceipt(string receipt)
+    {
+        int length = AgreementRevision.Length + SHA256.HashSizeInBytes * 2;
+        var saved = new FileInfo(receipt);
+        if (!saved.Exists || saved.LinkTarget is not null || saved.Length != length)
+            return false;
+
+        using var file = File.OpenRead(receipt);
+        if (file.Length != length)
+            return false;
+
+        var bytes = new byte[length];
+        file.ReadExactly(bytes);
+        string value = Encoding.ASCII.GetString(bytes);
+        return value.StartsWith(AgreementRevision, StringComparison.Ordinal) &&
+            value[AgreementRevision.Length..].All(char.IsAsciiHexDigit);
+    }
+
+    private static byte[] ReadTerms(FileStream file)
+    {
+        long length = file.Length;
+        if (length is 0 or > MaximumTermsBytes)
+            throw new InvalidDataException("The component terms have an invalid size.");
+
+        var bytes = new byte[length];
+        file.ReadExactly(bytes);
+        return bytes;
     }
 }

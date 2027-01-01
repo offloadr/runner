@@ -20,7 +20,7 @@ You also need a personal runner key, which you create under Settings in the Offl
 
 1. Install [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/) with the WSL 2 backend, and a current [NVIDIA driver](https://www.nvidia.com/en-us/drivers/).
 2. Review the [component terms](notices/windows/Component-terms.txt) and [third-party notices](THIRD-PARTY-NOTICES.md). Download `OffloadrRunner-Setup.exe` from the [latest release](https://github.com/offloadr/runner/releases/latest) and run it. It installs the app for your Windows account, without administrator rights, and adds it to the Start menu.
-3. The app asks you to agree to the component terms before first use and when they change. If you decline, the app exits. Setup then checks Docker and the GPU, with links to fix what is missing. Paste your runner key, choose your models folder and whether the runner may download models, and press Save and start.
+3. On first launch, review the component terms and choose **Accept** to continue or **Quit** to exit. The app remembers your choice to accept across updates. Setup checks Docker and the GPU, with links to fix what is missing. Paste your runner key, choose your models folder and whether the runner may download models, and press Save and start.
 4. The first start downloads the runner image for your editor, several gigabytes. Once the runner runs, open your editor in Offloadr; the work runs on this computer.
 
 The app needs the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), which Windows 11 includes; on Windows 10, install it if the app's window stays blank.
@@ -32,7 +32,7 @@ What the app does for you:
 - **Keeps the runner going.** It picks the runner image for the editor you chose in Offloadr, starts it, restarts it if it stops, and switches to a newer image between sessions. It removes the image a newer one replaced; Storage lists the others and removes the ones you no longer need.
 - **Lives in the notification area.** Closing the window leaves it there, where a coloured dot shows the runner's state; quit from the tray icon to stop the runner. Settings can open it there when you sign in to Windows and start the runner with it.
 - **Looks after sleep and shutdown.** While a session runs, it keeps the computer awake (the display can still turn off; Settings can turn this off). After sleep it checks the runner, Docker and the GPU again, and when Windows shuts down or you sign out it stops the runner within seconds.
-- **Updates itself.** It downloads a new release in the background and installs it when you restart it from the banner, or when you quit it. The runner keeps running through that restart.
+- **Updates itself.** It downloads a new release in the background and installs it when you restart it from the banner, or when you quit it. A restart keeps your session running while the new app reconnects. If you exit before it reconnects, you can still end the session in Offloadr and stop `offloadr-runner` in Docker Desktop or Podman Desktop.
 - **Helps when something is wrong.** Status says what is wrong and what to do about it. Save diagnostics on the Logs or About page writes a text file for Offloadr support with the app's checks, settings and recent log; it never holds the runner key, and you can read it before you send it.
 
 Your models folder is mounted read-only into the runner. With downloads on, the runner saves the models it downloads there too, where you can see them, delete them and use them in other apps.

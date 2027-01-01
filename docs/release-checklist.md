@@ -97,16 +97,22 @@ RUNNER_REAL_API_ORIGIN=<environment-origin> dotnet test tests/Offloadr.Runner.Su
 
 - Inspect the Windows release's setup and full package, notices ZIP and source link.
   Check a clean install and an update from the last release, including a delta
-  when available. Compare the installed files to the notices ZIP. Check that
-  declining on a fresh install exits without starting a runner. Agreement
-  must survive restart for that user and changed terms must prompt again.
-  Uninstall must work without agreement.
-- Restart to update during a session. Decline the changed terms. The new
-  app should exit without taking over or stopping the existing container.
-  Check that the prompt explains how to stop it without accepting. End the
-  session in the web app, then stop `offloadr-runner` in Docker Desktop or
-  Podman Desktop. On a separate run, accept after declining and confirm
-  the app reconnects to the existing runner without starting another one.
+  when available. Compare the installed files to the notices ZIP.
+- Review changes to `notices/windows/Component-terms.txt`. If a release adds
+  new obligations, bump `ComponentAgreement.AgreementRevision`
+  and update the corresponding tests. Keep the same revision for package
+  version and formatting changes.
+- On first launch, check that the terms appear in a scrollable, read-only
+  pane with a white background in the default Windows theme. Scroll to the
+  last line and compare it with the installed file. At 300% and 500% scaling
+  on a 1280 × 720 display with the taskbar visible, check that the text and
+  both buttons remain accessible.
+  Quit, Escape and closing the window should each exit without starting a
+  runner or saving agreement. On a fresh prompt, Enter should accept without
+  scrolling. Uninstall must work without agreement.
+- After acceptance, choose **Restart to update** during a session with
+  the same agreement revision. Check that the app reconnects to the same
+  container without another prompt or a second launch.
 - For each published Linux digest, check the [source bundle and notices](../notices/linux/README.md)
   without starting the runner. Record the runner and editor revisions and
   bundle digest. Check new third-party materials against the shipped files.
