@@ -19,20 +19,20 @@ public static class ComponentTermsViewer
             UseShellExecute = false,
             ArgumentList = { file }
         };
-        // Notepad is optional. Fall back to the user's registered text viewer.
-        foreach (var viewer in new[] { notepad, new ProcessStartInfo(file) { UseShellExecute = true } })
+        // Try the registered text viewer only if Windows cannot start Notepad.
+        return TryStart(notepad) || TryStart(new ProcessStartInfo(file) { UseShellExecute = true });
+
+        bool TryStart(ProcessStartInfo viewer)
         {
             try
             {
-                if (start(viewer))
-                    return true;
+                return start(viewer);
             }
             catch (Win32Exception)
             {
-                // A missing viewer or association must not be reported as a missing terms file.
+                // A missing viewer or association is not a missing terms file.
+                return false;
             }
         }
-
-        return false;
     }
 }

@@ -7,22 +7,27 @@ public static class ComponentAgreement
 {
     public static bool EnsureAccepted(string dataDirectory, string termsFile, Func<bool> ask)
     {
-        byte[] terms = File.ReadAllBytes(termsFile);
+        string receipt = Path.Combine(dataDirectory, "component-terms.sha256");
+        var saved = new FileInfo(receipt);
+        string? previous = saved.Exists && saved.LinkTarget is null && saved.Length == SHA256.HashSizeInBytes * 2
+            ? File.ReadAllText(receipt)
+            : null;
+
+        // On Windows keep the installed file open for other readers only. An update
+        // cannot replace it between hashing and either acceptance decision.
+        using var terms = new FileStream(termsFile, FileMode.Open, FileAccess.Read, FileShare.Read);
         if (terms.Length == 0)
             throw new InvalidDataException("The component terms are missing.");
 
         string fingerprint = Convert.ToHexString(SHA256.HashData(terms));
-        string receipt = Path.Combine(dataDirectory, "component-terms.sha256");
-        var saved = new FileInfo(receipt);
-        if (saved.Exists && saved.LinkTarget is null && saved.Length == fingerprint.Length &&
-            File.ReadAllText(receipt) == fingerprint)
+        if (previous == fingerprint)
             return true;
 
         if (!ask())
             return false;
 
-        // An update can replace the file while the prompt or viewer is open.
-        if (!terms.AsSpan().SequenceEqual(File.ReadAllBytes(termsFile)))
+        // Also check the path on filesystems that allow replacing an open file.
+        if (fingerprint != Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(termsFile))))
             throw new InvalidDataException("The component terms changed during review.");
 
         Directory.CreateDirectory(dataDirectory);

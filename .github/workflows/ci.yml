@@ -204,3 +204,7 @@ jobs:
         with:
           targets: ${{ matrix.target }}
           push: false
+          # Exercise the release source argument and SOURCE.txt check for every
+          # target. This fixture stays in the unexported CI build cache.
+          set: |
+            ${{ matrix.target }}.args.SOURCE_IMAGE=ghcr.io/offloadr/runner-comfyui@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef

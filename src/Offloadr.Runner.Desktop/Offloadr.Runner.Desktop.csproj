@@ -42,7 +42,7 @@
 
   <ItemGroup>
     <Content Include="..\..\notices\windows\Component-terms.txt" Link="notices\windows\Component-terms.txt"
-             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+             CopyToOutputDirectory="IfDifferent" CopyToPublishDirectory="IfDifferent" />
     <MauiIcon Include="..\Offloadr.Runner.UI\wwwroot\icon.svg" Link="Resources\AppIcon\appicon.svg" />
   </ItemGroup>
 

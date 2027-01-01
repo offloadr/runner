@@ -41,8 +41,9 @@ internal static class ComponentTermsDialog
         {
             int review = MessageBox(IntPtr.Zero,
                 "This app includes proprietary Microsoft software and uses GPU containers with NVIDIA software.\n\n" +
-                "Open the component terms before deciding? You can also find them in the install folder under notices\\windows.\n\n" +
-                "Choose Cancel to exit without agreeing.\n\n" + exitNotice, title, YesNoCancel);
+                "Open the component terms in Notepad or your default text viewer?\n\n" + file + "\n\n" +
+                "Choose No to continue to the agreement question, or Cancel to exit without agreeing.\n\n" +
+                exitNotice, title, YesNoCancel);
             if (review == No)
                 break;
             if (review != Yes)

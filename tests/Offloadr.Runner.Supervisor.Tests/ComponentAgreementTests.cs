@@ -9,18 +9,25 @@ public class ComponentAgreementTests
     public void MissingNotepadAllowsReviewInTheRegisteredViewerAndASeparateDecision()
     {
         using var folder = new TemporaryTerms();
-        bool Review() => ComponentTermsViewer.TryOpen(folder.FileName, viewer =>
+        bool Decide(bool accept)
         {
-            if (!viewer.UseShellExecute)
-                throw new System.ComponentModel.Win32Exception(2);
-            Assert.That(File.ReadAllText(viewer.FileName), Is.EqualTo("Example terms"));
-            return true;
-        });
+            int attempts = 0;
+            bool opened = ComponentTermsViewer.TryOpen(folder.FileName, viewer =>
+            {
+                attempts++;
+                if (!viewer.UseShellExecute)
+                    throw new System.ComponentModel.Win32Exception(2);
+                Assert.That(File.ReadAllText(viewer.FileName), Is.EqualTo("Example terms"));
+                return true;
+            });
+            Assert.That(opened, Is.True);
+            Assert.That(attempts, Is.EqualTo(2));
+            return accept;
+        }
 
         Assert.That(ComponentTermsViewer.TryOpen(folder.FileName, _ => throw new System.ComponentModel.Win32Exception(2)), Is.False);
-        Assert.That(Review(), Is.True);
-        Assert.That(ComponentAgreement.EnsureAccepted(folder.Data, folder.FileName, () => false), Is.False);
-        Assert.That(ComponentAgreement.EnsureAccepted(folder.Data, folder.FileName, () => true), Is.True);
+        Assert.That(ComponentAgreement.EnsureAccepted(folder.Data, folder.FileName, () => Decide(false)), Is.False);
+        Assert.That(ComponentAgreement.EnsureAccepted(folder.Data, folder.FileName, () => Decide(true)), Is.True);
     }
 
     private sealed class TemporaryTerms : IDisposable
@@ -36,11 +43,26 @@ public class ComponentAgreementTests
     public void ReplacingTermsDuringReviewCannotRecordStaleAgreement()
     {
         using var folder = new TemporaryTerms();
-        Assert.Throws<InvalidDataException>(() => ComponentAgreement.EnsureAccepted(folder.Data, folder.FileName, () =>
+        string update = folder.FileName + ".new";
+        File.WriteAllText(update, "Replacement terms");
+        void ReplaceTerms() => File.Move(update, folder.FileName, overwrite: true);
+        if (OperatingSystem.IsWindows())
         {
-            File.WriteAllText(folder.FileName, "Replacement terms");
-            return true;
-        }));
+            Assert.That(ComponentAgreement.EnsureAccepted(folder.Data, folder.FileName, () =>
+            {
+                Assert.That(ReplaceTerms, Throws.InstanceOf<IOException>().Or.InstanceOf<UnauthorizedAccessException>());
+                return false;
+            }), Is.False);
+            ReplaceTerms();
+        }
+        else
+        {
+            Assert.Throws<InvalidDataException>(() => ComponentAgreement.EnsureAccepted(folder.Data, folder.FileName, () =>
+            {
+                ReplaceTerms();
+                return true;
+            }));
+        }
         Assert.That(Directory.Exists(folder.Data), Is.False);
         Assert.That(ComponentAgreement.EnsureAccepted(folder.Data, folder.FileName, () => false), Is.False);
     }

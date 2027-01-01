@@ -111,7 +111,10 @@ RUN --mount=type=bind,source=build/linux-materials.py,target=/tmp/linux-material
     if [ -n "$BASE_IMAGE_DIGEST" ] && [ -z "$SOURCE_IMAGE" ]; then \
       echo "A release build requires the verified source bundle" >&2; exit 1; \
     fi && \
-    /opt/venv/bin/python -IS /tmp/linux-materials.py "$EDITOR_RUNTIME" "$SOURCE_REVISION" "$SOURCE_IMAGE"
+    /opt/venv/bin/python -IS /tmp/linux-materials.py "$EDITOR_RUNTIME" "$SOURCE_REVISION" "$SOURCE_IMAGE" && \
+    if [ -n "$SOURCE_IMAGE" ]; then \
+      grep -Fxq "Package sources: $SOURCE_IMAGE" /app/SOURCE.txt; \
+    fi
 
 # Nothing in the image may be owned by a uid or gid without an account, since a future session
 # user could get that id. The sealed lockdown (RUNNER_SEALED_STORAGE=required at startup, auto
