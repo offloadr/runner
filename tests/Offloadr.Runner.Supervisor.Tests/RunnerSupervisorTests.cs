@@ -6866,6 +6866,43 @@ public class RunnerSupervisorTests
     }
 
     [Test]
+    public async Task AManualCheckDuringAnEngineSwitch_DoesNotFollowTheUserBackToTheFirstEngine()
+    {
+        _settings = new FakeSettingsStore(new RunnerSettings { RunnerKey = Key, ContainerEngineExecutable = "docker-a" });
+        var supervisor = await StartSupervisorAsync();
+        await MakeAvailableAsync();
+
+        var probing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _engine.OnProbe = async token =>
+        {
+            if (_selection.Executable == "docker-b")
+            {
+                probing.TrySetResult();
+                await resume.Task.WaitAsync(token);
+            }
+        };
+        try
+        {
+            await _settings.SaveAsync(_settings.Current with { ContainerEngineExecutable = "docker-b" });
+            await probing.Task.WaitAsync(WaitLimit);
+            _engine.GpuCheckOf = _ => _selection.Executable == "docker-b" ? new GpuAccessCheck(false, "GPU lost on B") : null;
+            var manual = await supervisor.CheckGpuAccessAsync();
+            Assert.That(manual.Succeeded, Is.False);
+            Assert.That(supervisor.View.GpuAccess, Is.SameAs(manual));
+            Assert.That(supervisor.View.GpuCheckTarget?.Engine.Executable, Is.EqualTo("docker-b"));
+            await _settings.SaveAsync(_settings.Current with { ContainerEngineExecutable = "docker-a" });
+        }
+        finally
+        {
+            resume.TrySetResult();
+        }
+
+        await WaitUntilAsync(() => supervisor.View.IsReady && _selection.Executable == "docker-a", "the offer on A again");
+        Assert.That(supervisor.View.GpuAccess?.Succeeded, Is.True);
+    }
+
+    [Test]
     public async Task AFailedPreflightOnAnotherEngine_DoesNotChangeTheRunningContainersGpuStatus()
     {
         _settings = new FakeSettingsStore(new RunnerSettings { RunnerKey = Key, ContainerEngineExecutable = "docker-a" });
@@ -6927,6 +6964,7 @@ public class RunnerSupervisorTests
             Assert.That(supervisor.View.GpuAccess?.Succeeded, Is.False);
             GpuAccessCheck? duringPull = null;
             string? imageDuringPull = null;
+            var woke = false;
             if (!ubuntuCached)
             {
                 // While B pulls its editor, Status still checks A. A wake must recheck B locally.
@@ -6935,7 +6973,15 @@ public class RunnerSupervisorTests
                     _engine.OnPull = null;
                     duringPull = await supervisor.CheckGpuAccessAsync(token);
                     imageDuringPull = _engine.GpuCheckImages.Last();
-                    supervisor.NotifyResumed();
+                    // The pull has finished by the first inventory check. Only the exact ID remains.
+                    _engine.OnContainerGpuList = _ =>
+                    {
+                        _engine.OnContainerGpuList = null;
+                        _engine.RemoveImageNamed(ForgeNeo);
+                        woke = true;
+                        supervisor.NotifyResumed();
+                        return Task.CompletedTask;
+                    };
                 };
             }
 
@@ -6954,6 +7000,8 @@ public class RunnerSupervisorTests
                 {
                     Assert.That(duringPull?.Output, Is.EqualTo("GPU lost on A"));
                     Assert.That(imageDuringPull, Is.EqualTo("sha256:local"));
+                    Assert.That(woke, Is.True);
+                    Assert.That(_engine.GpuCheckImages.Count(image => image == "sha256:forge"), Is.GreaterThanOrEqualTo(2));
                 }
             }
             finally
@@ -8573,6 +8621,14 @@ public class RunnerSupervisorTests
             Assert.That(_engine.Pulls, Is.EqualTo(new[] { Ubuntu }));
             Assert.That(_engine.GpuCheckImages, Is.EqualTo(new[] { "sha256:cached", "sha256:cached" }));
         });
+
+        supervisor.RequestStop();
+        await WaitForStateAsync(SupervisorState.Stopped);
+        Assert.That((await supervisor.CheckGpuAccessAsync()).Succeeded, Is.True);
+        await MakeAvailableAsync();
+        Assert.That((await supervisor.CheckGpuAccessAsync()).Succeeded, Is.True);
+        Assert.That(_engine.GpuCheckImages, Is.All.EqualTo("sha256:cached"));
+        Assert.That(_engine.Pulls, Is.EqualTo(new[] { Ubuntu }));
     }
 
     [Test]

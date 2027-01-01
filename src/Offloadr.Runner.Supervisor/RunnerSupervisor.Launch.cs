@@ -980,7 +980,7 @@ public sealed partial class RunnerSupervisor
             keep(step);
         }
 
-        if (StepGpuCheck(step, _settings.Current, flight.Engine!, mayDownload: !_ownsContainer) is not { } gpu)
+        if (StepGpuCheck(step, _settings.Current, flight.Engine!, mayDownload: !_ownsContainer, launchImageId: flight.Image?.Id) is not { } gpu)
         {
             return false;
         }

@@ -883,11 +883,11 @@ internal sealed class SupervisorEffects(
 
     // The GPU check
 
-    /// <param name="RunningImageId">The exact image of a container already running on this engine, if any.</param>
+    /// <param name="LocalImageId">The exact image of this engine's running or already prepared container, if any.</param>
     /// <param name="HostGpus">This computer's own list, to tell whether it can describe what containers get.</param>
     public sealed record GpuCheckRequest(
         Selected Engine,
-        string? RunningImageId,
+        string? LocalImageId,
         bool MayDownload,
         IReadOnlyList<LaunchTemplate> Templates,
         string? ChosenGpu,
@@ -921,7 +921,7 @@ internal sealed class SupervisorEffects(
     {
         using var onEngine = selection.Use(request.Engine);
 
-        var image = await LocalGpuCheckImageAsync(request.RunningImageId, cancellationToken).ConfigureAwait(false);
+        var image = await LocalGpuCheckImageAsync(request.LocalImageId, cancellationToken).ConfigureAwait(false);
         if (image is null)
         {
             using var inUse = await imageGate.EnterUseAsync(cancellationToken).ConfigureAwait(false);
@@ -953,7 +953,7 @@ internal sealed class SupervisorEffects(
         var result = await CheckGpuAndInventoryAsync(request, image, cancellationToken).ConfigureAwait(false);
         if (image != GpuCheckImage && CanTryAnotherImage(result))
         {
-            // The adopted image may require a newer driver than another editor on this engine.
+            // This image may require a newer driver than another editor on this engine.
             using var inUse = await imageGate.EnterUseAsync(cancellationToken).ConfigureAwait(false);
             return await CheckCachedRunnerAsync(request, cancellationToken, image).ConfigureAwait(false) ?? result;
         }

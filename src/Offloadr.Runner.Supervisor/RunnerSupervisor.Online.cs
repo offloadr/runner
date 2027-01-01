@@ -1845,7 +1845,9 @@ public sealed partial class RunnerSupervisor
     /// False while a container runs: the check waits for an image that is here (or for the container to
     /// be gone), rather than download one beside a container that may be serving.
     /// </param>
-    private (bool Done, (string Message, FaultKind Kind)? Problem)? StepGpuCheck(GpuCheckStep step, RunnerSettings settings, Selected engine, bool mayDownload)
+    /// <param name="launchImageId">A replacement already pulled on this engine, even if its tag has moved since.</param>
+    private (bool Done, (string Message, FaultKind Kind)? Problem)? StepGpuCheck(
+        GpuCheckStep step, RunnerSettings settings, Selected engine, bool mayDownload, string? launchImageId = null)
     {
         if (step.Outcome.Done)
         {
@@ -1880,7 +1882,7 @@ public sealed partial class RunnerSupervisor
 
             step.Request = new SupervisorEffects.GpuCheckRequest(
                 engine,
-                _ownsContainer && SameEngine(_runningEngine, engine) ? _runningImageId : null,
+                _ownsContainer && SameEngine(_runningEngine, engine) ? _runningImageId : launchImageId,
                 mayDownload,
                 CatalogOf(Credentials(settings))?.Templates ?? BuiltInLaunchPlanCatalog.Templates,
                 settings.SelectedGpuUuid,
@@ -1934,7 +1936,7 @@ public sealed partial class RunnerSupervisor
             Update(view => view with
             {
                 GpuAccess = check,
-                GpuCheckTarget = (request.Engine, found.ProvedRunnerImageId ?? request.RunningImageId),
+                GpuCheckTarget = (request.Engine, found.ProvedRunnerImageId ?? request.LocalImageId),
             });
         }
 

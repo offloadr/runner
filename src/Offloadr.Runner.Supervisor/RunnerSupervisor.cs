@@ -422,10 +422,9 @@ public sealed partial class RunnerSupervisor : BackgroundService
     private (ContainerEngineSelection.Selected Engine, string? ImageId) StatusGpuTarget(SupervisorView view)
     {
         var selected = _engineSelection.Current;
-        // A running container owns its engine. During a launch, keep the last local check available
-        // until the launch moves to a different engine or publishes the new container's image.
-        return view.GpuCheckTarget is { } target &&
-               (view.GpuCheckFollowsContainer || (view.IsActive && SameEngine(target.Engine, selected)))
+        // A running container owns its engine. After release or Stop, the last local image
+        // can still be checked as long as it belongs to the selected engine and context.
+        return view.GpuCheckTarget is { } target && (view.GpuCheckFollowsContainer || SameEngine(target.Engine, selected))
             ? target
             : (selected, null);
     }
@@ -437,7 +436,7 @@ public sealed partial class RunnerSupervisor : BackgroundService
         {
             var current = StatusGpuTarget(view);
             return SameEngine(current.Engine, target.Engine) && current.ImageId == target.ImageId
-                ? view with { GpuAccess = result }
+                ? view with { GpuAccess = result, GpuCheckTarget = target }
                 : view;
         });
 
