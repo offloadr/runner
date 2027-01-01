@@ -23,6 +23,54 @@ def normalize(name):
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
+# These projects ship shared libraries whose versions cannot be inferred from
+# the wheel metadata alone. Match the bytes as well as the build inputs.
+SHARED_AV_SOURCES = {("alsa-lib", "1.2.14"), ("gmp", "8.1.1-2"), ("gnutls", "8.1.1-2"),
+                     ("unistring", "8.1.1-2"), ("x264", "8.1.1-2")}
+MEDIA_SOURCES = {
+    ("av", "17.1.0"): SHARED_AV_SOURCES | {
+        ("pyav-ffmpeg", "8.1.1-2"), ("ffmpeg", "8.1.1-2"), ("nettle", "8.1.1-2"), ("x265", "8.1.1-2"), ("lame", "8.1.1-2"),
+    },
+    ("av", "19.0.2"): SHARED_AV_SOURCES | {
+        ("pyav-ffmpeg", "9.0.2-1"), ("ffmpeg", "9.0.2-1"), ("nettle", "9.0.2-1"), ("x265", "9.0.2-1"), ("lamer", "3.101.0"),
+    },
+    ("opencv-python", "5.0.0.93"): {("qt", "5.15.19"), ("ffmpeg", "8.1.1-2")},
+    ("opencv-contrib-python", "5.1.0.95"): {("qt", "5.15.19"), ("ffmpeg", "9.0.2-1")},
+    ("pillow-heif", "1.8.1"): {("libheif", "1.23.6"), ("libde265", "1.1.3"), ("x265", "9.0.2-1")},
+}
+
+
+def native_libraries(root):
+    for site in root.glob("opt/venv/lib/python*/site-packages"):
+        for folder in [*site.glob("*.libs"), site / "av", site / "cv2"]:
+            for path in folder.rglob("*.so*"):
+                if not re.search(r"\.so(\.|$)", path.name) or path.is_dir():
+                    continue
+                if path.is_symlink() or not path.resolve().is_relative_to(site.resolve()):
+                    raise ValueError(f"Unexpected native library link: {path}")
+                with path.open("rb") as stream:
+                    digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                yield path.relative_to(site).as_posix(), digest
+
+
+def verify_native(root, editor, rows, lock):
+    packages = {(name, version) for origin, name, version, *_ in rows if origin == "python"}
+    expected = {}
+    for entry in csv.DictReader(lock, delimiter="\t"):
+        if entry["editor"] != editor:
+            continue
+        if (entry["package"], entry["version"]) not in packages:
+            raise ValueError(f"Missing native package {entry['package']} {entry['version']}")
+        expected[entry["path"]] = entry["sha256"]
+    if not expected:
+        raise ValueError(f"Missing native library inventory for {editor}")
+    for path, digest in native_libraries(root):
+        if expected.pop(path, None) != digest:
+            raise ValueError(f"Review native library and update its sources before publishing: {path}")
+    if expected:
+        raise ValueError(f"Missing native library: {min(expected)}")
+
+
 def inventory(root, lock):
     ubuntu = set()
     python = set()
@@ -33,13 +81,14 @@ def inventory(root, lock):
                 ubuntu.add((name, version))
         else:
             python.add((normalize(name), version))
-    covered = {name for name, _ in python}
+    media = {name for name, _ in MEDIA_SOURCES}
+    covered = media | {name for name, _ in python}
     errors = set()
     installed = []
     parser = Parser()
     for paragraph in (root / "var/lib/dpkg/status").read_text(encoding="utf-8").split("\n\n"):
         m = parser.parsestr(paragraph, headersonly=True)
-        if m["Status"] != "install ok installed":
+        if (m["Status"] or "").split()[-1:] != ["installed"]:
             continue
         source = (m["Source"] or m["Package"]).split()
         version = source[1].strip("()") if len(source) > 1 else m["Version"]
@@ -61,6 +110,10 @@ def inventory(root, lock):
         if name in covered or re.search(r"GPL|Mozilla Public|MPL[- ]|GNU (Lesser |Affero )?General", " ".join(terms), re.I):
             if (name, version) not in python:
                 errors.add(f"Python source {name} {version}")
+        if name in media and (name, version) not in MEDIA_SOURCES:
+            errors.add(f"Unreviewed media package {name} {version}")
+        for source, revision in MEDIA_SOURCES.get((name, version), set()) - python:
+            errors.add(f"Native source {source} {revision}")
         installed.append(("python", name, version, name, version))
 
     deps = json.loads((root / "app/RunnerAgent.deps.json").read_text(encoding="utf-8-sig"))
@@ -109,6 +162,8 @@ def generate(root, editor, revision, bundle):
         raise ValueError("Expected a pinned source bundle and full runner revision")
     with (app / "notices/linux/sources.tsv").open(encoding="utf-8", newline="") as lock:
         rows = inventory(root, lock)
+    with (app / "notices/linux/native-libraries.tsv").open(encoding="utf-8", newline="") as lock:
+        verify_native(root, editor, rows, lock)
     record_assets(root, folder)
     with (app / "installed.tsv").open("w", encoding="utf-8", newline="") as output:
         writer = csv.writer(output, delimiter="\t", lineterminator="\n")

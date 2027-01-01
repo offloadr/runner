@@ -3,11 +3,15 @@
 
 import argparse
 import concurrent.futures
+from contextlib import contextmanager
 import csv
 import hashlib
+import os
 from pathlib import Path
 import re
+import secrets
 import shutil
+import stat
 import subprocess
 from urllib.parse import urlsplit
 
@@ -18,7 +22,7 @@ def entries(lock):
         "pypi": {"files.pythonhosted.org"},
         "upstream": {"codeload.github.com"},
         "native": {"ffmpeg.org", "ftp.gnu.org", "www.gnupg.org", "deb.debian.org", "download.qt.io",
-                   "code.videolan.org", "bitbucket.org", "github.com"},
+                   "code.videolan.org", "bitbucket.org", "github.com", "www.alsa-project.org"},
     }
     targets = set()
     with lock.open(encoding="utf-8", newline="") as stream:
@@ -42,38 +46,90 @@ def entries(lock):
         raise ValueError("Empty source inventory")
 
 
-def matches(path, row):
-    if not path.is_file() or path.stat().st_size != int(row["size"]):
+@contextmanager
+def directory(path):
+    # Anchor every write to an open directory, even if a cached directory is renamed.
+    flags = os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open(path.anchor or ".", flags)
+    try:
+        parts = path.parts[1:] if path.anchor else path.parts
+        for part in parts:
+            try:
+                os.mkdir(part, dir_fd=fd)
+            except FileExistsError:
+                pass
+            child = os.open(part, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        yield fd
+    finally:
+        os.close(fd)
+
+
+@contextmanager
+def staged(parent, name):
+    # Exclusive, private staging. Never truncate an existing path (including a hard link).
+    try:
+        if not stat.S_ISREG(os.stat(name, dir_fd=parent, follow_symlinks=False).st_mode):
+            raise ValueError(f"Unsafe destination for {name}")
+    except FileNotFoundError:
+        pass
+    temp = ".download-" + secrets.token_hex(16)
+    fd = os.open(temp, os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_RDWR, 0o600, dir_fd=parent)
+    try:
+        with os.fdopen(fd, "w+b") as output:
+            yield output
+            os.fchmod(fd, 0o644)
+        os.replace(temp, name, src_dir_fd=parent, dst_dir_fd=parent)
+    finally:
+        try:
+            os.unlink(temp, dir_fd=parent)
+        except FileNotFoundError:
+            pass
+
+
+def matches(stream, row):
+    stream.seek(0, os.SEEK_END)
+    if stream.tell() != int(row["size"]):
         return False
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest() == row["sha256"]
+    stream.seek(0)
+    return hashlib.file_digest(stream, "sha256").hexdigest() == row["sha256"]
 
 
 def fetch(root, item):
     relative, row = item
-    path = root / relative
-    if matches(path, row):
-        return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_name(path.name + ".part")
-    if row["origin"] == "bundled":
-        shutil.copyfile(Path(__file__).parent / row["url"], temp)
-    else:
-        subprocess.run(["curl", "--fail", "--silent", "--show-error", "--location", "--proto", "=https",
-                        "--retry", "3", "--max-time", "300", "--max-filesize", row["size"],
-                        "--output", str(temp), row["url"]], check=True)
-    if not matches(temp, row):
-        raise ValueError(f"Source size or SHA-256 mismatch for {relative}")
-    temp.replace(path)
+    with directory(root / relative.parent) as parent:
+        try:
+            fd = os.open(relative.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        except FileNotFoundError:
+            pass
+        else:
+            with os.fdopen(fd, "rb") as cached:
+                if stat.S_ISREG(os.fstat(fd).st_mode) and matches(cached, row):
+                    return
+        with staged(parent, relative.name) as output:
+            if row["origin"] == "bundled":
+                with (Path(__file__).parent / row["url"]).open("rb") as source:
+                    shutil.copyfileobj(source, output)
+            else:
+                subprocess.run(["curl", "--disable", "--fail", "--silent", "--show-error", "--location",
+                                "--proto", "=https", "--retry", "3", "--max-time", "300",
+                                "--max-filesize", row["size"], row["url"]], stdout=output, check=True)
+            if not matches(output, row):
+                raise ValueError(f"Source size or SHA-256 mismatch for {relative}")
 
 
 def verify_descriptors(root, files):
     # A .dsc by itself omits the actual upstream source and packaging changes.
     index = {path: (row["sha256"], int(row["size"])) for path, row in files}
-    for path in index:
+    for path, row in files:
         if path.suffix != ".dsc":
             continue
-        data = (root / path).read_text(encoding="utf-8")
+        # Some signatures have their own Version header identifying the signing software.
+        data = (root / path).read_text(encoding="utf-8").partition("\n-----BEGIN PGP SIGNATURE-----")[0]
+        if (re.findall(r"^Source: (.+)$", data, re.MULTILINE) != [row["name"]] or
+                re.findall(r"^Version: (.+)$", data, re.MULTILINE) != [row["version"]]):
+            raise ValueError(f"Wrong source or version in {path}")
         checks = re.findall(r"^ ([a-f0-9]{64}) (\d+) (\S+)$", data, re.MULTILINE)
         if not checks or any(index.get(path.parent / name) != (digest, int(size))
                              for digest, size, name in checks):
@@ -89,7 +145,8 @@ def main():
     with concurrent.futures.ThreadPoolExecutor(5) as pool:
         list(pool.map(lambda item: fetch(args.destination, item), files))
     verify_descriptors(args.destination, files)
-    shutil.copyfile(lock, args.destination / lock.name)
+    with directory(args.destination) as parent, staged(parent, lock.name) as output:
+        output.write(lock.read_bytes())
     print(f"Verified {len(files)} source files against {lock.name}.")
 
 

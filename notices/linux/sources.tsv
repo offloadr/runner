@@ -1,5 +1,6 @@
 origin	name	version	sha256	size	url
 bundled	lamer	3.101.0	81839b16fdc401e20b73389d05f32a7656008f43bcb960feff290d6f08fc109e	404497	archives/lamer-3.101.0.tar.gz
+native	alsa-lib	1.2.14	be9c88a0b3604367dd74167a2b754a35e142f670292ae47a2fdef27a2ee97a32	1115517	https://www.alsa-project.org/files/pub/lib/alsa-lib-1.2.14.tar.bz2
 native	ffmpeg	8.1.1-2	b6863adde98898f42602017462871b5f6333e65aec803fdd7a6308639c52edf3	11709440	https://ffmpeg.org/releases/ffmpeg-8.1.1.tar.xz
 native	ffmpeg	9.0.2-1	8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e	12040788	https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz
 native	gmp	8.1.1-2	a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898	2094196	https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz
@@ -922,7 +923,10 @@ upstream	comfy-aimdo	0.6.2	834e570492ed66e6c7f1ce2bfeed569aa9b46a2908804e935e532
 upstream	comfyui-frontend-package	1.61.21	9eb181b8de6ce7210a3b8fdcc83fc6e735e4ea6a123f859bfa537ce06b7e540d	45707022	https://codeload.github.com/Comfy-Org/ComfyUI_frontend/tar.gz/v1.61.21
 upstream	comfyui-frontend-package	1.62.3	fbaaecef60c42c2423a6ddfa23f8d8f6a1ec82bd8da567ab198f484fe3622edc	51069807	https://codeload.github.com/Comfy-Org/ComfyUI_frontend/tar.gz/v1.62.3
 upstream	comfyui-frontend-package	1.62.4	ecab239c7976247bb3921deba28f88f0e7bfe9876494609c02d8d71385278a17	51640623	https://codeload.github.com/Comfy-Org/ComfyUI_frontend/tar.gz/v1.62.4
+upstream	libde265	1.1.3	189baa08fd6d2dd34db099de411bd6b2e6bd5eb88e81236a3d0fa3826b9715c4	325596	https://codeload.github.com/strukturag/libde265/tar.gz/v1.1.3
+upstream	libheif	1.23.6	c9a00b0452f5c16d72ef71e5e40c0e90fbe2ad37148d27a1b2f9bb21546f5f03	2311710	https://codeload.github.com/strukturag/libheif/tar.gz/v1.23.6
 upstream	opencv-contrib-python	5.1.0.95	46ea292eca19af3a89cfe5874fe47ff239be1a6c3bdcbd76ce0895f87f779d90	1129849	https://codeload.github.com/opencv/opencv-python/tar.gz/95
 upstream	opencv-python	5.0.0.93	319712e131f336dd5d1e3d6131d20ec7c7e922b93038858ef015c58f634ab1ee	1130272	https://codeload.github.com/opencv/opencv-python/tar.gz/93
+upstream	pillow-heif	1.8.1	eb3108e2f62a55cd38322e22da6ba09cba0e3c6f6c6df9958eb846f84fc1a95e	26866828	https://codeload.github.com/bigcat88/pillow_heif/tar.gz/v1.8.1
 upstream	pyav-ffmpeg	8.1.1-2	378cc829facb43b8606d0859935c31d1f9b7c45cffe92482aed20af889ed47b7	20076	https://codeload.github.com/PyAV-Org/pyav-ffmpeg/tar.gz/8.1.1-2
 upstream	pyav-ffmpeg	9.0.2-1	f1d1cce5b20eba71675c1c5efdd90105f79223d40abcad2cd12a0735a0379c2e	20744	https://codeload.github.com/PyAV-Org/pyav-ffmpeg/tar.gz/9.0.2-1

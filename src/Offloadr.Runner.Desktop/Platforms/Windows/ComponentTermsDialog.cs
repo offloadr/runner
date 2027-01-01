@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace Offloadr.Runner.Desktop.WinUI;
@@ -30,23 +29,20 @@ internal static class ComponentTermsDialog
     {
         // A request to view the terms is separate from the decision to agree.
         const string title = "Offloadr Runner — component terms";
-        int review = MessageBox(IntPtr.Zero,
-            "This app includes proprietary Microsoft software and uses GPU containers with NVIDIA software.\n\n" +
-            "Open the component terms in Notepad before deciding? You can also find them in the install folder under notices\\windows.\n\n" +
-            "Choose Cancel to exit without agreeing.", title, YesNoCancel);
-        if (review == Yes)
+        while (true)
         {
-            using var editor = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "notepad.exe"))
-            {
-                UseShellExecute = false,
-                ArgumentList = { file }
-            });
-            if (editor is null)
+            int review = MessageBox(IntPtr.Zero,
+                "This app includes proprietary Microsoft software and uses GPU containers with NVIDIA software.\n\n" +
+                "Open the component terms before deciding? You can also find them in the install folder under notices\\windows.\n\n" +
+                "Choose Cancel to exit without agreeing.", title, YesNoCancel);
+            if (review == No)
+                break;
+            if (review != Yes)
                 return false;
-        }
-        else if (review != No)
-        {
-            return false;
+            if (ComponentTermsViewer.TryOpen(file))
+                break;
+            MessageBox(IntPtr.Zero, "Windows could not open a text viewer. You can read the terms with another editor at:\n\n" +
+                file + "\n\nChoose OK to return to the prompt.", title, 0x30);
         }
 
         return MessageBox(IntPtr.Zero,

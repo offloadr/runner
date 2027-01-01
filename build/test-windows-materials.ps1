@@ -34,7 +34,25 @@ try {
             throw "Companion archive differs at $path"
         }
     }
-    if ((Get-Content (Join-Path $unpacked 'SOURCE.txt') -Raw) -notmatch '/tree/v1\.2\.3\s*$') { throw 'Wrong source link.' }
+    $revision = git -C $PSScriptRoot rev-parse --verify HEAD
+    if ($LASTEXITCODE -or (Get-Content (Join-Path $unpacked 'SOURCE.txt') -Raw).Trim() -cnotlike "*/tree/$revision") {
+        throw 'Source link does not identify the checkout.'
+    }
+
+    # Repacking an artifact from a different revision must fail even when the version matches.
+    $sourcePath = Join-Path $lib 'SOURCE.txt'
+    $original = [IO.File]::ReadAllBytes($sourcePath)
+    [IO.File]::WriteAllText($sourcePath, "Source and build instructions for Offloadr Runner 1.2.3`nhttps://github.com/offloadr/runner/tree/$('a' * 40)`n")
+    $stale = Join-Path $root 'stale.nupkg'
+    [IO.Compression.ZipFile]::CreateFromDirectory((Join-Path $root 'input'), $stale)
+    try {
+        & $script @parameters -FullPackage $stale
+        throw 'Verifier accepted a different source revision.'
+    }
+    catch {
+        if ($_.Exception.Message -notlike '*SOURCE.txt*') { throw }
+    }
+    [IO.File]::WriteAllBytes($sourcePath, $original)
 
     foreach ($damage in 'modified', 'missing') {
         $path = Join-Path $lib 'notices/windows/WebView2-LICENSE.txt'

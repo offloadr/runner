@@ -5,6 +5,33 @@ namespace Offloadr.Runner.Supervisor.Tests;
 public class ComponentAgreementTests
 {
     [Test]
+    public void MissingNotepadAllowsReviewInTheRegisteredViewerAndASeparateDecision()
+    {
+        using var folder = new TemporaryTerms();
+        bool Review() => ComponentTermsViewer.TryOpen(folder.FileName, viewer =>
+        {
+            if (!viewer.UseShellExecute)
+                throw new System.ComponentModel.Win32Exception(2);
+            Assert.That(File.ReadAllText(viewer.FileName), Is.EqualTo("Example terms"));
+            return true;
+        });
+
+        Assert.That(ComponentTermsViewer.TryOpen(folder.FileName, _ => throw new System.ComponentModel.Win32Exception(2)), Is.False);
+        Assert.That(Review(), Is.True);
+        Assert.That(ComponentAgreement.EnsureAccepted(folder.Data, folder.FileName, () => false), Is.False);
+        Assert.That(ComponentAgreement.EnsureAccepted(folder.Data, folder.FileName, () => true), Is.True);
+    }
+
+    private sealed class TemporaryTerms : IDisposable
+    {
+        private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory();
+        public string FileName => Path.Combine(_root.FullName, "terms.txt");
+        public string Data => Path.Combine(_root.FullName, "user");
+        public TemporaryTerms() => File.WriteAllText(FileName, "Example terms");
+        public void Dispose() => _root.Delete(recursive: true);
+    }
+
+    [Test]
     public void DecliningLeavesTheRunnerStoppedAndChangingTermsRequiresFreshAgreement()
     {
         var root = Directory.CreateTempSubdirectory();

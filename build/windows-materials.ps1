@@ -24,7 +24,11 @@ foreach ($required in 'common/protobuf-LICENSE.txt', 'common/grpc-dotnet-LICENSE
     'windows/WebView2-LICENSE.txt', 'windows/WebView2-NOTICE.txt', 'windows/Component-terms.txt') {
     if (-not $files.Contains("notices/$required")) { throw "Missing $required." }
 }
-$source = "Source and build instructions for the official release v$Version`nhttps://github.com/offloadr/runner/tree/v$Version`n"
+# CI packs before the release tag exists. Recheck the checkout when repacking
+# a signed build so a stale app artifact cannot silently acquire a new source link.
+$revision = git -C $root rev-parse --verify HEAD
+if ($LASTEXITCODE -or $revision -cnotmatch '^[0-9a-f]{40}$') { throw 'Cannot identify the runner source commit.' }
+$source = "Source and build instructions for Offloadr Runner $Version`nhttps://github.com/offloadr/runner/tree/$revision`n"
 $files['SOURCE.txt'] = $null
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 # Velopack embeds the full package verbatim. Check after signing, since Setup

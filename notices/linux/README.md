@@ -17,6 +17,9 @@ id=$(docker create "$image")
 docker cp "$id:/app/SOURCE.txt" .
 docker cp "$id:/app/installed.tsv" .
 docker cp "$id:/app/editor-assets.sha256" .
+# Use /sd-webui-forge-neo instead of /comfyui for Forge images.
+docker cp "$id:/comfyui" ./editor
+(cd editor && sha256sum -c ../editor-assets.sha256)
 docker cp "$id:/app/THIRD-PARTY-NOTICES.md" .
 docker cp "$id:/app/LICENSE.txt" .
 docker cp "$id:/app/notices" .
@@ -35,8 +38,7 @@ installed can also be copied from `/comfyui` or `/sd-webui-forge-neo`.
 The file `editor-assets.sha256` records the bundled tokenizer data and
 configuration under ComfyUI's `comfy/text_encoders` or Forge's
 `backend/huggingface`, plus Forge fonts under `modules`. Paths are relative
-to the installed editor directory. Run `sha256sum -c editor-assets.sha256`
-from a copy of that directory to compare its files. The inventory identifies
+to the installed editor directory. The inventory identifies
 the files shipped, independently of any later model downloads. Check a
 file's own terms before reuse. A tokenizer or configuration file does not
 grant permission to use related model weights.
@@ -67,10 +69,20 @@ source and build recipes. Match Python names ignoring case and treating
 hyphens, underscores and periods alike. For the media libraries, PyAV 17.1.0
 uses pyav-ffmpeg 8.1.1-2 and PyAV 19.0.2 uses 9.0.2-1. See their `scripts/pkg.py`,
 build scripts and patches. Under `native/` the directory names refer to the
-recipe version, with shared files included once. OpenCV Python builds 93
+recipe version, with shared files included once. Both PyAV builds use
+`native/alsa-lib/1.2.14` for their bundled libasound. OpenCV Python builds 93
 and 95 include the Linux build instructions for Qt 5.15.19 and FFmpeg
 8.1.1 and 9.0.2 respectively. Package notices remain with the binaries.
-See `components.txt` for additional credits and license texts.
+The pillow-heif 1.8.1 wheel uses libheif 1.23.6, libde265 1.1.3 and
+x265 4.3 (shared with the 9.0.2-1 recipe). Its build scripts and the first
+two libraries are under `upstream/`. See `components.txt` and the installed
+wheel license directories for additional credits and license texts.
+
+`native-libraries.tsv` lists the reviewed SHA-256 values for shared libraries
+under the wheels' `.libs` directories, PyAV and OpenCV, with paths relative
+to the virtual environment's `site-packages`. Both OpenCV packages share
+`cv2`. Review the actual library and its build recipe before updating a
+hash, even when the wheel version is unchanged.
 
 Alternatively, on Linux with Python 3.11+ and curl, run
 `python3 notices/linux/download-sources.py sources` from the directory

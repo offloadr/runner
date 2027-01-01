@@ -1,4 +1,5 @@
 @page "/about"
+@using System.Reflection
 @inherits SupervisorComponent
 @inject IServiceProvider Services
 @inject IHostActions Host
@@ -94,9 +95,14 @@
 @code {
     private const string Source = "https://github.com/offloadr/runner";
 
-    private string SourceRef => _updates is { Status.State: not AppUpdateState.NotInstalled }
-        ? $"v{Version.ToString(3)}"
-        : "main";
+    private static readonly string SourceRef = SourceRevision();
+
+    private static string SourceRevision()
+    {
+        var version = typeof(About).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        var revision = version?.Split('+').Last();
+        return revision is { Length: 40 } && revision.All(Uri.IsHexDigit) ? revision : "main";
+    }
 
     private (string Label, string Url)[] Links =>
     [
