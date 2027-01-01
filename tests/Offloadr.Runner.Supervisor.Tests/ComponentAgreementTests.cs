@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Offloadr.Runner.Supervisor.Hosting;
 using Offloadr.Runner.Supervisor.Settings;
 
@@ -52,12 +53,29 @@ public class ComponentAgreementTests
             _ => throw new AssertionException("Prompted with malformed text")));
         Assert.That(Directory.Exists(folder.Data), Is.False);
 
-        File.WriteAllBytes(folder.FileName, [0xEF, 0xBB, 0xBF, (byte)'A', 0xE2, 0x82, 0xAC]);
+        byte[] withPreamble = [0xEF, 0xBB, 0xBF, (byte)'A', 0xE2, 0x82, 0xAC];
+        File.WriteAllBytes(folder.FileName, withPreamble);
         Assert.That(ComponentAgreement.EnsureAccepted(folder.Data, folder.FileName, text =>
         {
             Assert.That(text, Is.EqualTo("A€"));
             return true;
         }), Is.True);
+        Assert.That(File.ReadAllText(Path.Combine(folder.Data, "component-terms.sha256")),
+            Is.EqualTo(Convert.ToHexString(SHA256.HashData(withPreamble))));
+    }
+
+    [Test]
+    [Platform("Linux")]
+    public void RewritingInPlaceDuringReviewLeavesNoReceipt()
+    {
+        using var folder = new TemporaryTerms();
+        Assert.Throws<InvalidDataException>(() => ComponentAgreement.EnsureAccepted(folder.Data, folder.FileName, text =>
+        {
+            Assert.That(text, Is.EqualTo("Example terms"));
+            File.WriteAllText(folder.FileName, "Changed terms");
+            return true;
+        }));
+        Assert.That(Directory.Exists(folder.Data), Is.False);
     }
 
     [Test]
@@ -142,8 +160,11 @@ public class ComponentAgreementTests
         File.WriteAllText(Path.Combine(folder.Data, "component-terms-v0.sha256"), new string('A', 64));
         bool Accept(bool choice) => ComponentAgreement.EnsureAccepted(folder.Data, folder.FileName, _ => choice);
         Assert.That(Accept(false), Is.False);
-        File.WriteAllText(Path.Combine(folder.Data, "component-terms.sha256"), new string('X', 64));
-        Assert.That(Accept(false), Is.False);
+        foreach (string invalid in new[] { "", new string('A', 63), new string('X', 64) })
+        {
+            File.WriteAllText(Path.Combine(folder.Data, "component-terms.sha256"), invalid);
+            Assert.That(Accept(false), Is.False);
+        }
         Assert.That(Accept(true), Is.True);
         Assert.That(Accept(false), Is.True);
         string other = Path.Combine(folder.Data, "other");

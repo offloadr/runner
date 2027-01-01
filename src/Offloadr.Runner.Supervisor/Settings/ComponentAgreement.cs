@@ -15,17 +15,22 @@ public static class ComponentAgreement
         // On Windows keep the installed file open for other readers only. An update
         // cannot replace it while the user is reading it.
         using var terms = new FileStream(termsFile, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (terms.Length == 0)
-            throw new InvalidDataException("The component terms are missing.");
+        long length = terms.Length;
+        if (length == 0 || length > Array.MaxLength)
+            throw new InvalidDataException("The component terms have an invalid size.");
 
-        // Consume an optional UTF-8 preamble without letting auto-detection
-        // switch to a decoder that silently replaces malformed input.
-        var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true);
-        using var reader = new StreamReader(terms, utf8, detectEncodingFromByteOrderMarks: false);
+        // Decode and fingerprint a single snapshot. The optional UTF-8
+        // preamble is part of the receipt but not the displayed text.
+        var snapshot = new byte[length];
+        terms.ReadExactly(snapshot);
+        ReadOnlySpan<byte> content = snapshot;
+        if (content.StartsWith(Encoding.UTF8.Preamble))
+            content = content[Encoding.UTF8.Preamble.Length..];
+
         string text;
         try
         {
-            text = reader.ReadToEnd();
+            text = new UTF8Encoding(false, throwOnInvalidBytes: true).GetString(content);
         }
         catch (DecoderFallbackException error)
         {
@@ -37,17 +42,19 @@ public static class ComponentAgreement
 
         string receipt = Path.Combine(dataDirectory, ReceiptName);
         var saved = new FileInfo(receipt);
-        if (saved.Exists && saved.LinkTarget is null && saved.Length == SHA256.HashSizeInBytes * 2 &&
-            File.ReadAllBytes(receipt).All(b => char.IsAsciiHexDigit((char)b)))
-            return true;
+        const int receiptLength = SHA256.HashSizeInBytes * 2;
+        if (saved.Exists && saved.LinkTarget is null && saved.Length == receiptLength)
+        {
+            byte[] bytes = File.ReadAllBytes(receipt);
+            if (bytes.Length == receiptLength && bytes.All(b => char.IsAsciiHexDigit((char)b)))
+                return true;
+        }
 
-        terms.Position = 0;
-        string fingerprint = Convert.ToHexString(SHA256.HashData(terms));
         if (!ask(text))
             return false;
 
         // Also check the path on filesystems that allow replacing an open file.
-        if (fingerprint != Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(termsFile))))
+        if (!snapshot.AsSpan().SequenceEqual(File.ReadAllBytes(termsFile)))
             throw new InvalidDataException("The component terms changed during review.");
 
         Directory.CreateDirectory(dataDirectory);
@@ -60,7 +67,7 @@ public static class ComponentAgreement
             using (stream)
             using (var writer = new StreamWriter(stream))
             {
-                writer.Write(fingerprint);
+                writer.Write(Convert.ToHexString(SHA256.HashData(snapshot)));
             }
 
             File.Move(temporary, receipt, overwrite: true);
