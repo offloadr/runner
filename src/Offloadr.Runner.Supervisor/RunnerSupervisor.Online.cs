@@ -606,13 +606,12 @@ public sealed partial class RunnerSupervisor
             return;
         }
 
-        var runningImageId = _ownsContainer ? _runningImageId : null;
-        var engine = _containerEngine ?? _engineSelection.Current;
-        Start(_auxiliarySlot, "gpu access", token => _fx.CheckGpuAccessQuietlyAsync(runningImageId, engine, token), result =>
+        var target = StatusGpuTarget(View);
+        Start(_auxiliarySlot, "gpu access", token => _fx.CheckGpuAccessQuietlyAsync(target.ImageId, target.Engine, token), result =>
         {
             if (result.Value is { } check)
             {
-                Update(view => view with { GpuAccess = check });
+                ShowGpuAccess(target, check);
             }
         });
     }
@@ -1111,6 +1110,7 @@ public sealed partial class RunnerSupervisor
         {
             State = SupervisorState.Running,
             GpuCheckTarget = (_runningEngine, _runningImageId),
+            GpuAccess = GpuAccessOn(view, _runningEngine),
             Message = launchId is null
                 ? $"{reconnected} An earlier version of the app started it, so it is not stopped by itself: stop the runner to replace it."
                 : reconnected,
@@ -1957,7 +1957,8 @@ public sealed partial class RunnerSupervisor
             PassedFor = step.Key,
             Engine = engine,
             Gpu = settings.SelectedGpuUuid,
-            Output = found.Check!.Output,
+            Access = found.Check,
+            ProvedRunnerImageId = found.ProvedRunnerImageId,
             Inventory = found.Inventory,
         };
         _gpuProvedImages.Clear();

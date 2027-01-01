@@ -103,7 +103,8 @@ public sealed partial class RunnerSupervisor
     /// The GPUs, with names and memory, that containers on the checked engine get, read when this
     /// computer's own list cannot describe them (a remote engine); null otherwise.
     /// </param>
-    /// <param name="Output">What that passing check saw inside a container (its GPUs, by UUID).</param>
+    /// <param name="Access">The passing check, including the GPUs it saw by UUID.</param>
+    /// <param name="ProvedRunnerImageId">The exact local image used on this engine when Ubuntu was unavailable.</param>
     /// <param name="OfferNothing">
     /// The launcher runs but offers no editor and no GPU: what this computer would offer is being
     /// checked, or failed its checks, while a container runs that may still need releasing.
@@ -114,7 +115,8 @@ public sealed partial class RunnerSupervisor
         Selected? Engine = null,
         string? Gpu = null,
         IReadOnlyList<HostGpu>? Inventory = null,
-        string? Output = null,
+        GpuAccessCheck? Access = null,
+        string? ProvedRunnerImageId = null,
         bool OfferNothing = false,
         bool GpuDisproved = false);
 
@@ -486,7 +488,7 @@ public sealed partial class RunnerSupervisor
             ? new HostGpuReport(inventory, null)
             : remote
                 ? HostGpuReport.None("The container engine runs on another computer.")
-                : VisibleToContainers(view.HostGpus ?? HostGpuReport.None("Not checked yet."), known.Output);
+                : VisibleToContainers(view.HostGpus ?? HostGpuReport.None("Not checked yet."), known.Access?.Output);
         gpus = gpus with { Gpus = OnlyChosen(gpus.Gpus, known.Gpu) };
 
         var engine = known.Engine;
@@ -703,6 +705,12 @@ public sealed partial class RunnerSupervisor
         Update(view => view with { Message = $"{message} This computer is not offered until that is fixed; the runner container here keeps running." });
     }
 
+    // A Status check of the previous container can finish after the next engine passed preflight.
+    // On handover, only the new engine's own result describes it.
+    private GpuAccessCheck? GpuAccessOn(SupervisorView view, Selected? engine)
+        => SameEngine(view.GpuCheckTarget?.Engine, engine) ? view.GpuAccess
+            : _checked.PassedFor is not null && !_checked.GpuDisproved && SameEngine(_checked.Engine, engine) ? _checked.Access : null;
+
     /// <summary>The state without a container, from availability and the launcher.</summary>
     private void SettleIdle()
     {
@@ -724,7 +732,11 @@ public sealed partial class RunnerSupervisor
             Update(view => view with
             {
                 State = SupervisorState.Available,
-                GpuCheckTarget = view.GpuCheckTarget is { } target && SameEngine(target.Engine, _checked.Engine) ? target : null,
+                GpuAccess = GpuAccessOn(view, _checked.Engine),
+                // A launch may have replaced the image used for preflight and removed the old one.
+                GpuCheckTarget = view.GpuCheckTarget is { } target && SameEngine(target.Engine, _checked.Engine)
+                    ? target
+                    : _checked.Engine is { } offered ? (offered, _checked.ProvedRunnerImageId) : null,
                 Message = AvailableMessage(link, _checked.OfferNothing),
                 RunnerStatus = null,
                 ActiveTemplate = null,

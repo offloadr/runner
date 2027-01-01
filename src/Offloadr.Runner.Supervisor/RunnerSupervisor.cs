@@ -413,17 +413,33 @@ public sealed partial class RunnerSupervisor : BackgroundService
     /// <summary>Runs <c>nvidia-smi</c> in a throwaway container to prove Docker can reach the GPU.</summary>
     public async Task<GpuAccessCheck> CheckGpuAccessAsync(CancellationToken cancellationToken = default)
     {
-        var snapshot = View;
+        var target = StatusGpuTarget(View);
+        var result = await _fx.CheckGpuAccessForViewAsync(target.ImageId, target.Engine, cancellationToken).ConfigureAwait(false);
+        ShowGpuAccess(target, result);
+        return result;
+    }
+
+    private (ContainerEngineSelection.Selected Engine, string? ImageId) StatusGpuTarget(SupervisorView view)
+    {
         var selected = _engineSelection.Current;
         // A running container owns its engine. During a launch, keep the last local check available
         // until the launch moves to a different engine or publishes the new container's image.
-        var target = snapshot.State == SupervisorState.Running || (snapshot.IsActive && SameEngine(snapshot.GpuCheckTarget?.Engine, selected))
-            ? snapshot.GpuCheckTarget
-            : null;
-        var result = await _fx.CheckGpuAccessForViewAsync(target?.ImageId, target?.Engine ?? selected, cancellationToken).ConfigureAwait(false);
-        Update(view => view with { GpuAccess = result });
-        return result;
+        return view.GpuCheckTarget is { } target &&
+               (view.State == SupervisorState.Running || (view.IsActive && SameEngine(target.Engine, selected)))
+            ? target
+            : (selected, null);
     }
+
+    // A check can finish after a replacement is already running on another engine. Compare inside
+    // Update so a concurrent publication also rechecks the target before replacing the result.
+    private void ShowGpuAccess((ContainerEngineSelection.Selected Engine, string? ImageId) target, GpuAccessCheck result)
+        => Update(view =>
+        {
+            var current = StatusGpuTarget(view);
+            return SameEngine(current.Engine, target.Engine) && current.ImageId == target.ImageId
+                ? view with { GpuAccess = result }
+                : view;
+        });
 
     /// <summary>
     /// Waits for shutdown to finish its own budget, whatever the host's shutdown timeout (30 seconds by

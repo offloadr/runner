@@ -980,7 +980,7 @@ public sealed partial class RunnerSupervisor
             keep(step);
         }
 
-        if (StepGpuCheck(step, _settings.Current, flight.Engine!, mayDownload: true) is not { } gpu)
+        if (StepGpuCheck(step, _settings.Current, flight.Engine!, mayDownload: !_ownsContainer) is not { } gpu)
         {
             return false;
         }
@@ -2417,6 +2417,7 @@ public sealed partial class RunnerSupervisor
         {
             State = SupervisorState.Running,
             GpuCheckTarget = (engine, _runningImageId),
+            GpuAccess = GpuAccessOn(view, engine),
             Message = retired ? $"Releasing the {label} container Offloadr no longer needs…" : $"Running {label} for a session.",
             RunnerStatus = null,
         });

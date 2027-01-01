@@ -924,13 +924,14 @@ internal sealed class SupervisorEffects(
         var image = await LocalGpuCheckImageAsync(request.RunningImageId, cancellationToken).ConfigureAwait(false);
         if (image is null)
         {
+            using var inUse = await imageGate.EnterUseAsync(cancellationToken).ConfigureAwait(false);
             if (!request.MayDownload)
             {
-                return new GpuChecked("The GPU check needs Ubuntu on this engine. It will download after the running container stops.", FaultKind.Unknown);
+                return await CheckCachedRunnerAsync(request, cancellationToken).ConfigureAwait(false)
+                    ?? new GpuChecked("The GPU check needs Ubuntu on this engine. It will download after the running container stops.", FaultKind.Unknown);
             }
 
             image = GpuCheckImage;
-            using var pulling = await imageGate.EnterUseAsync(cancellationToken).ConfigureAwait(false);
             try
             {
                 onDownload();
@@ -952,7 +953,7 @@ internal sealed class SupervisorEffects(
         return await CheckGpuAndInventoryAsync(request, image, cancellationToken).ConfigureAwait(false);
     }
 
-    // Docker Hub may be blocked or rate-limited on a computer that already has working runner images.
+    // A session on another engine or a registry outage can prevent downloading Ubuntu.
     // Only try local images from this runner's catalog, by ID. Never pull an editor to check the GPU.
     private async Task<GpuChecked?> CheckCachedRunnerAsync(GpuCheckRequest request, CancellationToken cancellationToken)
     {
@@ -966,7 +967,7 @@ internal sealed class SupervisorEffects(
                 continue;
             }
 
-            log("supervisor: Ubuntu could not be downloaded. Checking GPU access with a cached runner image.");
+            log("supervisor: Ubuntu is unavailable. Checking GPU access with a cached runner image.");
             result = await CheckGpuAndInventoryAsync(request, cached.Id, cancellationToken).ConfigureAwait(false);
             if (result.Check is not { Succeeded: false, Inconclusive: false } check || !EngineFailureClassifier.ConcernsOneImage(check.Output))
             {

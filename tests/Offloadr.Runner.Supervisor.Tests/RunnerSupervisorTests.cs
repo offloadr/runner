@@ -6837,8 +6837,9 @@ public class RunnerSupervisorTests
         }
     }
 
-    [Test]
-    public async Task AReplacementOnTheNewlyCheckedEngine_ReleasesTheContainerOnTheOldOne()
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task AReplacementOnTheNewlyCheckedEngine_ReleasesTheContainerOnTheOldOne(bool ubuntuCached)
     {
         var statePath = Path.Combine(Path.GetTempPath(), "offloadr-engine-" + Guid.NewGuid().ToString("n") + ".json");
         try
@@ -6853,14 +6854,59 @@ public class RunnerSupervisorTests
             AddLaunchedContainer(Guid.NewGuid().ToString());
             await _settings.SaveAsync(_settings.Current with { ContainerEngineExecutable = "docker-b", AutoStart = true });
             _selection = new ContainerEngineSelection(Locate, statePath);
-            _engine.AddImage(Ubuntu);
+            _engine.ImageIds[ForgeNeo] = "sha256:forge";
+            _engine.AddImage(ubuntuCached ? Ubuntu : ForgeNeo);
+            string? checkedOnB = null;
+            _engine.GpuCheckOf = image =>
+            {
+                if (_selection.Executable == "docker-b")
+                {
+                    checkedOnB = image;
+                }
+
+                return null;
+            };
             _engine.StatusJson = Status(activeSessionId: "session-1");
             var supervisor = await StartSupervisorAsync(warmTime: TimeSpan.FromHours(1));
             await WaitUntilAsync(() => supervisor.View.HasActiveSession && supervisor.View.IsReady, "the offer on engine B");
+            Assert.That(checkedOnB, Is.EqualTo(ubuntuCached ? Ubuntu : "sha256:forge"));
+            Assert.That(_engine.Pulls, Is.Empty);
+            Assert.That(_engine.ExistsOn("docker-a", Name), Is.True);
 
-            var launch = _link.Name("forge-neo:neo", ForgeNeo);
+            // A Status failure belongs to A alone, whether it arrives before or after B takes over.
+            _engine.GpuCheckOf = _ => _selection.Executable == "docker-a" ? new GpuAccessCheck(false, "GPU lost on A") : null;
+            await supervisor.CheckGpuAccessAsync();
+            Assert.That(supervisor.View.GpuAccess?.Succeeded, Is.False);
+            if (!ubuntuCached)
+            {
+                // A wake during the pull must also check B without downloading Ubuntu beside A.
+                _engine.OnPull = _ =>
+                {
+                    _engine.OnPull = null;
+                    supervisor.NotifyResumed();
+                    return Task.CompletedTask;
+                };
+            }
 
-            await WaitUntilAsync(() => _link.OutcomeOf(launch.LaunchId) is not null, "the launch's outcome");
+            var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _engine.OnNextGpuCheck = () => finish.Task;
+            var manual = supervisor.CheckGpuAccessAsync();
+            LaunchRequest launch;
+            try
+            {
+                Assert.That(manual.IsCompleted, Is.False);
+                launch = _link.Name("forge-neo:neo", ForgeNeo);
+                await WaitUntilAsync(() => _link.OutcomeOf(launch.LaunchId) is not null && supervisor.View.State == SupervisorState.Running, "the replacement on B");
+                Assert.That(supervisor.View.GpuAccess?.Succeeded, Is.True);
+                Assert.That(_engine.Pulls, Is.EqualTo(new[] { ForgeNeo }));
+            }
+            finally
+            {
+                finish.TrySetResult();
+            }
+
+            Assert.That((await manual).Succeeded, Is.False);
+            Assert.That(supervisor.View.GpuAccess?.Succeeded, Is.True);
             Assert.Multiple(() =>
             {
                 Assert.That(_link.OutcomeOf(launch.LaunchId)?.Phase, Is.EqualTo(RunnerLaunchPhase.Started), "Settings did not change: engine B is what was checked.");
@@ -10074,12 +10120,21 @@ public class RunnerSupervisorTests
 
     // Images
 
-    [Test]
-    public async Task ALaunchOfAnUpdatedTag_RemovesTheImageItReplaced()
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task ALaunchOfAnUpdatedTag_RemovesTheImageItReplaced(bool ubuntuAvailable)
     {
         _engine.StatusJson = Status(activeSessionId: "");
+        if (!ubuntuAvailable)
+        {
+            _engine.AddImage(ComfyUi);
+            _engine.PullFails = true;
+            _engine.PullFailureOutput = "toomanyrequests";
+        }
+
         var supervisor = await StartSupervisorAsync(warmTime: TimeSpan.FromMilliseconds(200));
         await MakeAvailableAsync();
+        _engine.PullFails = false;
         await LaunchAsync();
         await WaitForStateAsync(SupervisorState.Available);
 
@@ -10088,8 +10143,12 @@ public class RunnerSupervisorTests
         await LaunchAsync();
 
         await WaitUntilAsync(() => _engine.RemovedImages.Count > 0, "the removal");
+        await WaitForStateAsync(SupervisorState.Available);
+        var manual = await supervisor.CheckGpuAccessAsync();
         Assert.Multiple(() =>
         {
+            Assert.That(manual.Succeeded, Is.True);
+            Assert.That(_engine.GpuCheckImages.Last(), Is.EqualTo(ubuntuAvailable ? Ubuntu : "sha256:newer"));
             Assert.That(_engine.RemovedImages, Is.EqualTo(new[] { "sha256:local" }));
             Assert.That(_engine.RemovalRequests, Is.EqualTo(new[] { FakeContainerEngine.DigestReference("sha256:local") }), "By its digest, not its ID.");
             Assert.That(supervisor.LogLines, Has.Some.Contains("removed the runner image this one replaced"));
