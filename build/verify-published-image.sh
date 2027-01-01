@@ -77,6 +77,11 @@ for ref in "$@"; do
   license="$(label "$ref" org.opencontainers.image.licenses)"
   [[ "$license" == "$expected_license" ]] \
     || fail "$ref: license label is '$license', expected '$expected_license'"
+  if [[ -n "${EXPECTED_SOURCE_IMAGE:-}" ]]; then
+    source_image="$(label "$ref" io.offloadr.runner.sources)"
+    [[ "$source_image" == "$EXPECTED_SOURCE_IMAGE" ]] \
+      || fail "$ref: package source label is '$source_image', expected '$EXPECTED_SOURCE_IMAGE'"
+  fi
   if [[ -n "${EXPECTED_BASE_NAME:-}" || -n "${EXPECTED_BASE_DIGEST:-}" ]]; then
     base_name="$(label "$ref" org.opencontainers.image.base.name)"
     [[ "$base_name" == "${EXPECTED_BASE_NAME:-}" ]] \

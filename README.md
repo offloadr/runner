@@ -19,8 +19,8 @@ You also need a personal runner key, which you create under Settings in the Offl
 ![Setup checks Docker and the GPU, then takes your runner key](docs/images/setup.png)
 
 1. Install [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/) with the WSL 2 backend, and a current [NVIDIA driver](https://www.nvidia.com/en-us/drivers/).
-2. Download `OffloadrRunner-Setup.exe` from the [latest release](https://github.com/offloadr/runner/releases/latest) and run it. It installs the app for your Windows account, without administrator rights, and adds it to the Start menu.
-3. The first time the app opens, Setup checks Docker and the GPU, with links to fix what is missing. Paste your runner key, choose your models folder and whether the runner may download models, and press Save and start.
+2. Review the [component terms](notices/windows/Component-terms.txt) and [third-party notices](THIRD-PARTY-NOTICES.md). Download `OffloadrRunner-Setup.exe` from the [latest release](https://github.com/offloadr/runner/releases/latest) and run it. It installs the app for your Windows account, without administrator rights, and adds it to the Start menu.
+3. The app asks you to agree to the component terms before first use and when they change. If you decline, the app exits. Setup then checks Docker and the GPU, with links to fix what is missing. Paste your runner key, choose your models folder and whether the runner may download models, and press Save and start.
 4. The first start downloads the runner image for your editor, several gigabytes. Once the runner runs, open your editor in Offloadr; the work runs on this computer.
 
 The app needs the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), which Windows 11 includes; on Windows 10, install it if the app's window stays blank.
@@ -85,6 +85,13 @@ The full test suite needs Linux, root, `gcc` and `aria2c`. From any machine with
 ## Contributing and support
 
 Bug reports are welcome as [issues](https://github.com/offloadr/runner/issues); attach the diagnostics file from the desktop app if you use it. Report security problems privately as described in [SECURITY.md](SECURITY.md). We are not looking for pull requests right now.
+
+## Source and notices
+
+For the version you installed, see `SOURCE.txt` next to the executable
+or in the Windows release's notices ZIP. For Docker, see the
+[GPU component terms](THIRD-PARTY-NOTICES.md#nvidia-software) before use
+and the [image source instructions](notices/linux/README.md).
 
 ## License
 

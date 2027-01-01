@@ -92,3 +92,14 @@ RUNNER_REAL_DOCKER_IMAGE=<image> dotnet test tests/Offloadr.Runner.Supervisor.Te
 read -rs RUNNER_REAL_KEY && export RUNNER_REAL_KEY
 RUNNER_REAL_API_ORIGIN=<environment-origin> dotnet test tests/Offloadr.Runner.Supervisor.Tests --filter TestCategory=RealControlPlane
 ```
+
+## Distribution materials
+
+- Inspect the Windows release's setup and full package, notices ZIP and source link.
+  Check a clean install and an update from the last release, including a delta
+  when available. Compare the installed files to the notices ZIP. Check that
+  declining leaves the runner stopped, agreement survives restart for that
+  user and changed terms prompt again. Uninstall must work without agreement.
+- For each published Linux digest, check the [source bundle and notices](../notices/linux/README.md)
+  without starting the runner. Record the runner and editor revisions and
+  bundle digest. Check new third-party materials against the shipped files.

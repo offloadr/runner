@@ -33,6 +33,9 @@ jobs:
       - run: bash -n build/record-image-channels.sh build/restore-image-channels.sh build/verify-published-image.sh
       - run: python3 build/test-record-image-channels.py
       - run: python3 build/test-restore-image-channels.py
+      - run: pwsh -NoProfile -File build/test-windows-materials.ps1
+      - run: bash -n build/publish-sources.sh
+      - run: python3 build/test-linux-materials.py
 
   test:
     name: Build and test (Linux)

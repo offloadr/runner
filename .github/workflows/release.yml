@@ -163,6 +163,7 @@ jobs:
           SIGNED: ${{ needs.package.outputs.signed }}
         run: |
           notes="**Windows:** run \`OffloadrRunner-Setup.exe\`. It installs for your account only, with no administrator rights, and keeps itself up to date. You also need Docker Desktop with the WSL 2 backend and an NVIDIA driver."
+          notes="$notes Before installing, review the [component terms](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/notices/windows/Component-terms.txt). The [matching source and build instructions](https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_SHA) and the notices ZIP below accompany setup and updates."
           if [ "$SIGNED" != true ]; then
             notes="$notes This build is unsigned, so Windows may ask you to confirm the first launch."
           fi

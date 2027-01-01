@@ -88,3 +88,27 @@ If restoration fails partway through, inspect the channels and rerun with the sa
 recorded digests. The operation is repeatable. Commit tags remain available for
 diagnosis. Workloads already pinned to a digest retain that digest; restoring a
 channel does not restart or replace them.
+
+## Package source retention
+
+Before moving any tags, the publication workflow builds a data-only source
+bundle in the public runner-comfyui repository, pulls it anonymously by
+digest and compares every file. The signed runner image binds its digest.
+Retain the `sources-<commit>-<run>-<attempt>` tags and their manifests when
+changing or rolling back channels. They serve both editor families and
+must remain available to recipients of old releases.
+
+For a new package version, inspect the actual source and license, update
+the notices and add rows in `notices/linux/sources.tsv`. Keep the old rows
+while another channel uses them. For Ubuntu use the installed Source field,
+including the epoch. Save the Launchpad .dsc and every file listed in its
+Checksums-Sha256 section. For PyPI use the source distribution's published
+digest. For bundled native libraries include the exact build recipe, patches
+and corresponding sources. Review changes in editor assets and proprietary
+terms separately. The metadata check detects version changes and some new
+license declarations. It cannot detect all embedded third-party code.
+
+Run `python3 build/test-linux-materials.py`, then follow the
+[recipient instructions](../notices/linux/README.md) for all four builds.
+Compare the embedded sources.tsv to the checkout and verify the companion
+before recording the image digests.
