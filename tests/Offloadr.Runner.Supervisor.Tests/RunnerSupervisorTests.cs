@@ -9595,6 +9595,9 @@ public class RunnerSupervisorTests
     public async Task ATagMovedDuringAGpuCheck_IsNotCreditedWithIt()
     {
         _hostGpus.Report = new HostGpuReport([new HostGpu("NVIDIA GeForce RTX 4090", 24564, FakeContainerEngine.GpuUuid)], null);
+        // Force the probe to use the cached editor while its tag is moving.
+        _engine.PullFails = true;
+        _engine.PullFailureOutput = "429 Too Many Requests";
         _engine.AddImage(ComfyUi);
         _engine.ImageIds[ComfyUi] = "sha256:before";
         _engine.OnNextGpuCheck = () =>
@@ -9604,7 +9607,8 @@ public class RunnerSupervisorTests
         };
         await StartSupervisorAsync();
         await MakeAvailableAsync();
-        Assert.That(_engine.GpuCheckImages, Is.EqualTo(new[] { Ubuntu }));
+        Assert.That(_engine.GpuCheckImages, Is.EqualTo(new[] { "sha256:before" }));
+        _engine.PullFails = false;
 
         // Containers of the image the tag names now do not reach the GPU.
         _engine.GpuCheckOf = image => image == "sha256:after" ? new GpuAccessCheck(false, "nvidia-container-cli: requirement error: unsatisfied condition: cuda>=13.0") : null;
@@ -9614,6 +9618,7 @@ public class RunnerSupervisorTests
         Assert.Multiple(() =>
         {
             Assert.That(_link.OutcomeOf(launch.LaunchId)?.Phase, Is.EqualTo(RunnerLaunchPhase.Failed));
+            Assert.That(_engine.GpuCheckImages, Is.EqualTo(new[] { "sha256:before", "sha256:after" }));
             Assert.That(_engine.Runs, Is.Empty);
         });
     }
