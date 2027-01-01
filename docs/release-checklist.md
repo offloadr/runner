@@ -97,9 +97,15 @@ RUNNER_REAL_API_ORIGIN=<environment-origin> dotnet test tests/Offloadr.Runner.Su
 
 - Inspect the Windows release's setup and full package, notices ZIP and source link.
   Check a clean install and an update from the last release, including a delta
-  when available. Compare the installed files to the notices ZIP. Check that
-  declining on a fresh install exits without starting a runner. Agreement
-  must survive restart for that user and changed terms must prompt again.
+  when available. Compare the installed files to the notices ZIP.
+- On first launch, check that one dialog shows the full component terms.
+  Scroll to the last line and compare it with the installed file. At 200%
+  scaling on a 1366 × 768 display, check that the text still scrolls and
+  both buttons stay inside the work area. Check that
+  Decline, Escape and closing the window each exit without starting a runner
+  or saving agreement. On a fresh prompt, press Enter without scrolling.
+  Accept should be the default. Agreement must survive a restart for that
+  user and changed terms must prompt again.
   Uninstall must work without agreement.
 - Restart to update during a session. Decline the changed terms. The new
   app should exit without taking over or stopping the existing container.

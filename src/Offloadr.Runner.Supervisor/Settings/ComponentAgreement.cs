@@ -1,11 +1,12 @@
 using System.Security.Cryptography;
+using System.Text;
 
 namespace Offloadr.Runner.Supervisor.Settings;
 
 /// <summary>Remember agreement to the shipped component terms only for this user's data folder.</summary>
 public static class ComponentAgreement
 {
-    public static bool EnsureAccepted(string dataDirectory, string termsFile, Func<bool> ask)
+    public static bool EnsureAccepted(string dataDirectory, string termsFile, Func<string, bool> ask)
     {
         string receipt = Path.Combine(dataDirectory, "component-terms.sha256");
         var saved = new FileInfo(receipt);
@@ -23,7 +24,23 @@ public static class ComponentAgreement
         if (previous == fingerprint)
             return true;
 
-        if (!ask())
+        // Display the same file we fingerprinted, even if the install path changes.
+        terms.Position = 0;
+        using var reader = new StreamReader(terms, new UTF8Encoding(false, true));
+        string text;
+        try
+        {
+            text = reader.ReadToEnd();
+        }
+        catch (DecoderFallbackException error)
+        {
+            throw new InvalidDataException("The component terms are not valid text.", error);
+        }
+
+        if (string.IsNullOrWhiteSpace(text) || text.Contains('\0'))
+            throw new InvalidDataException("The component terms cannot be displayed.");
+
+        if (!ask(text))
             return false;
 
         // Also check the path on filesystems that allow replacing an open file.
