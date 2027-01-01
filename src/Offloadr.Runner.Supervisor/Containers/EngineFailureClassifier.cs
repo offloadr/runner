@@ -144,6 +144,7 @@ public static partial class EngineFailureClassifier
         "executable file not found",
         "exec format error",
         "no such image",
+        "image not known",
     ];
 
     /// <summary>What nvidia-smi says in a container that does not get a working GPU.</summary>

@@ -6641,6 +6641,39 @@ public class RunnerSupervisorTests
         });
     }
 
+    [TestCase("docker: Error response from daemon: No such image: ubuntu")]
+    [TestCase("Error: ubuntu: image not known")]
+    public async Task AnAdoptedContainer_UsesItsExactImageWhenUbuntuIsPrunedBetweenInspectAndRun(string missing)
+    {
+        _settings = new FakeSettingsStore(new RunnerSettings { RunnerKey = Key, AutoStart = true });
+        AddLaunchedContainer(Guid.NewGuid().ToString());
+        _engine.AddImage(Ubuntu);
+        _engine.GpuCheckOf = image =>
+        {
+            if (image != Ubuntu)
+            {
+                return null;
+            }
+
+            _engine.RemoveImageNamed(Ubuntu);
+            return new GpuAccessCheck(false, missing);
+        };
+
+        var supervisor = await StartSupervisorAsync(retryBackoff: TimeSpan.FromMinutes(1));
+        await WaitUntilAsync(() => supervisor.View.IsReady || OffersNothing(), "the offer after adoption");
+        Assert.That(supervisor.View.IsReady, Is.True);
+
+        // A separate prune can race the manual check in the same way.
+        _engine.AddImage(Ubuntu);
+        var manual = await supervisor.CheckGpuAccessAsync();
+        Assert.Multiple(() =>
+        {
+            Assert.That(manual.Succeeded, Is.True);
+            Assert.That(_engine.GpuCheckImages, Is.EqualTo(new[] { Ubuntu, "sha256:local", Ubuntu, "sha256:local" }));
+            Assert.That(_engine.Pulls, Is.Empty);
+        });
+    }
+
     [TestCase("nvidia-container-cli: requirement error: unsatisfied condition: cuda>=13.0", true)]
     [TestCase("NVIDIA driver lost after sleep", false)]
     public async Task AnAdoptedContainer_TriesAnotherLocalImageOnlyForAnImageSpecificFailure(string failure, bool canOffer)
