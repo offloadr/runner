@@ -61,7 +61,7 @@ public class ComponentAgreementTests
             return true;
         }), Is.True);
         Assert.That(File.ReadAllText(Path.Combine(folder.Data, "component-terms.sha256")),
-            Is.EqualTo(Convert.ToHexString(SHA256.HashData(withPreamble))));
+            Is.EqualTo("v1:" + Convert.ToHexString(SHA256.HashData(withPreamble))));
     }
 
     [Test]
@@ -157,10 +157,9 @@ public class ComponentAgreementTests
     {
         using var folder = new TemporaryTerms();
         Directory.CreateDirectory(folder.Data);
-        File.WriteAllText(Path.Combine(folder.Data, "component-terms-v0.sha256"), new string('A', 64));
         bool Accept(bool choice) => ComponentAgreement.EnsureAccepted(folder.Data, folder.FileName, _ => choice);
         Assert.That(Accept(false), Is.False);
-        foreach (string invalid in new[] { "", new string('A', 63), new string('X', 64) })
+        foreach (string invalid in new[] { "", "v1:" + new string('A', 63), "v1:" + new string('X', 64) })
         {
             File.WriteAllText(Path.Combine(folder.Data, "component-terms.sha256"), invalid);
             Assert.That(Accept(false), Is.False);
@@ -169,6 +168,36 @@ public class ComponentAgreementTests
         Assert.That(Accept(false), Is.True);
         string other = Path.Combine(folder.Data, "other");
         Assert.That(ComponentAgreement.EnsureAccepted(other, folder.FileName, _ => false), Is.False);
+    }
+
+    [Test]
+    public void EarlierAgreementRevisionRequiresANewDecision()
+    {
+        using var folder = new TemporaryTerms();
+        Directory.CreateDirectory(folder.Data);
+        string receipt = Path.Combine(folder.Data, "component-terms.sha256");
+        string old = "v0:" + Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(folder.FileName)));
+        File.WriteAllText(receipt, old);
+        File.AppendAllText(folder.FileName, "\nAn added obligation.");
+        Assert.That(ComponentAgreement.EnsureAccepted(folder.Data, folder.FileName, text =>
+        {
+            Assert.That(text, Does.Contain("An added obligation."));
+            return false;
+        }), Is.False);
+        Assert.That(File.ReadAllText(receipt), Is.EqualTo(old));
+        Assert.That(ComponentAgreement.EnsureAccepted(folder.Data, folder.FileName, _ => true), Is.True);
+        Assert.That(File.ReadAllText(receipt), Does.StartWith("v1:"));
+    }
+
+    [Test]
+    public void OversizedTermsAreRejectedBeforeThePrompt()
+    {
+        using var folder = new TemporaryTerms();
+        using (var file = File.OpenWrite(folder.FileName))
+            file.SetLength(ComponentAgreement.MaximumTermsBytes + 1L);
+        Assert.Throws<InvalidDataException>(() => ComponentAgreement.EnsureAccepted(folder.Data, folder.FileName,
+            _ => throw new AssertionException("Unexpected prompt")));
+        Assert.That(Directory.Exists(folder.Data), Is.False);
     }
 
     [Test]
