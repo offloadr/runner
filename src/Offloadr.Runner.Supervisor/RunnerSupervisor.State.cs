@@ -724,6 +724,7 @@ public sealed partial class RunnerSupervisor
             Update(view => view with
             {
                 State = SupervisorState.Available,
+                GpuCheckTarget = view.GpuCheckTarget is { } target && SameEngine(target.Engine, _checked.Engine) ? target : null,
                 Message = AvailableMessage(link, _checked.OfferNothing),
                 RunnerStatus = null,
                 ActiveTemplate = null,

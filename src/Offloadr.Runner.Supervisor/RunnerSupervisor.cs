@@ -413,8 +413,14 @@ public sealed partial class RunnerSupervisor : BackgroundService
     /// <summary>Runs <c>nvidia-smi</c> in a throwaway container to prove Docker can reach the GPU.</summary>
     public async Task<GpuAccessCheck> CheckGpuAccessAsync(CancellationToken cancellationToken = default)
     {
-        var runningImageId = View is { State: SupervisorState.Running } view ? view.Image?.Id : null;
-        var result = await _fx.CheckGpuAccessForViewAsync(runningImageId, cancellationToken).ConfigureAwait(false);
+        var snapshot = View;
+        var selected = _engineSelection.Current;
+        // A running container owns its engine. During a launch, keep the last local check available
+        // until the launch moves to a different engine or publishes the new container's image.
+        var target = snapshot.State == SupervisorState.Running || (snapshot.IsActive && SameEngine(snapshot.GpuCheckTarget?.Engine, selected))
+            ? snapshot.GpuCheckTarget
+            : null;
+        var result = await _fx.CheckGpuAccessForViewAsync(target?.ImageId, target?.Engine ?? selected, cancellationToken).ConfigureAwait(false);
         Update(view => view with { GpuAccess = result });
         return result;
     }

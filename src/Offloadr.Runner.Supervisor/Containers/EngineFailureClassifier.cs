@@ -57,6 +57,7 @@ public static partial class EngineFailureClassifier
     [
         "manifest unknown",
         "pull access denied",
+        "403 forbidden",
         "repository does not exist",
         "name unknown",
         "requested access to the resource is denied",
@@ -76,6 +77,7 @@ public static partial class EngineFailureClassifier
         "client.timeout exceeded",
         "net/http: request canceled",
         "toomanyrequests",
+        "429 too many requests",
         "unexpected eof",
         "proxyconnect",
         "temporary failure in name resolution",

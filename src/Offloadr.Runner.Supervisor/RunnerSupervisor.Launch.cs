@@ -2416,6 +2416,7 @@ public sealed partial class RunnerSupervisor
         Update(view => view with
         {
             State = SupervisorState.Running,
+            GpuCheckTarget = (engine, _runningImageId),
             Message = retired ? $"Releasing the {label} container Offloadr no longer needs…" : $"Running {label} for a session.",
             RunnerStatus = null,
         });

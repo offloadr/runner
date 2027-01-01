@@ -6575,18 +6575,31 @@ public class RunnerSupervisorTests
     }
 
     [Test]
-    public async Task AnAdoptedContainer_ChecksTheGpuInItsOwnImage_WithoutADownload()
+    public async Task AnAdoptedContainer_ChecksTheGpuInItsOwnContextAndImage_WithoutADownload()
     {
+        _engine.CurrentContext = "desktop-linux";
         _settings = new FakeSettingsStore(new RunnerSettings { RunnerKey = Key, AutoStart = true });
         AddLaunchedContainer(Guid.NewGuid().ToString());
 
         var supervisor = await StartSupervisorAsync();
 
         await WaitUntilAsync(() => _link.Running, "the launcher");
+        _engine.CurrentContext = "remote-builder";
+        string? checkedContext = null;
+        _engine.GpuCheckOf = _ =>
+        {
+            checkedContext = _selection.Context;
+            return null;
+        };
+
+        // Even a caller scoped to the new default must check the engine that owns the container.
+        using var other = _selection.Use(_selection.Current with { Context = await _engine.CurrentContextAsync(CancellationToken.None) });
         var manual = await supervisor.CheckGpuAccessAsync();
         Assert.Multiple(() =>
         {
             Assert.That(manual.Succeeded, Is.True);
+            Assert.That(checkedContext, Is.EqualTo("desktop-linux"));
+            Assert.That(_selection.Context, Is.EqualTo("remote-builder"));
             Assert.That(_engine.Pulls, Is.Empty);
             Assert.That(_engine.GpuCheckImages, Is.All.EqualTo("sha256:local"));
         });
@@ -8434,6 +8447,87 @@ public class RunnerSupervisorTests
             Assert.That(_engine.Pulls, Is.EqualTo(new[] { Ubuntu }));
             Assert.That(_engine.GpuCheckImages, Is.EqualTo(new[] { Ubuntu }));
         });
+    }
+
+    [TestCase("dial tcp: connection refused")]
+    [TestCase("429 Too Many Requests")]
+    [TestCase("403 Forbidden")]
+    public async Task AGpuCheck_WhenDockerHubIsUnavailable_UsesTheExactCachedRunnerWithoutPullingIt(string refusal)
+    {
+        _plans.Plan = ControlPlanePlan("comfyui-latest");
+        var cached = _plans.Plan.Templates.Last().Image;
+        _engine.AddImage(cached);
+        _engine.ImageIds[cached] = "sha256:cached";
+        _engine.PullFails = true;
+        _engine.PullFailureOutput = refusal;
+
+        var supervisor = await StartSupervisorAsync();
+        await MakeAvailableAsync();
+        var manual = await supervisor.CheckGpuAccessAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(manual.Succeeded, Is.True);
+            Assert.That(_engine.Pulls, Is.EqualTo(new[] { Ubuntu }));
+            Assert.That(_engine.GpuCheckImages, Is.EqualTo(new[] { "sha256:cached", "sha256:cached" }));
+        });
+    }
+
+    [Test]
+    public async Task CheckGpuAccess_DuringAnEditorDownload_KeepsTheLocalImageThatPassedWhenDockerHubWasUnavailable()
+    {
+        _engine.AddImage(ComfyUi);
+        _engine.ImageIds[ComfyUi] = "sha256:comfy";
+        _engine.ImageIds[ForgeNeo] = "sha256:forge";
+        _engine.PullFails = true;
+        _engine.PullFailureOutput = "toomanyrequests";
+        var supervisor = await StartSupervisorAsync();
+        await MakeAvailableAsync();
+
+        _engine.PullFails = false;
+        GpuAccessCheck? manual = null;
+        _engine.OnPull = async token => manual = await supervisor.CheckGpuAccessAsync(token);
+        await LaunchAsync("forge-neo:neo", ForgeNeo);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(manual?.Succeeded, Is.True);
+            Assert.That(_engine.Pulls, Is.EqualTo(new[] { Ubuntu, ForgeNeo }));
+            Assert.That(_engine.GpuCheckImages, Is.EqualTo(new[] { "sha256:comfy", "sha256:comfy" }));
+            Assert.That(_engine.ContainerGpuImages.Last(), Is.EqualTo("sha256:forge"));
+        });
+    }
+
+    [Test]
+    public async Task AGpuCheck_WhenDockerHubIsUnavailable_TriesAnotherCachedImageOnlyForAnImageSpecificFailure()
+    {
+        _engine.PullFails = true;
+        _engine.PullFailureOutput = "toomanyrequests";
+        _engine.AddImage(ComfyUi);
+        _engine.AddImage(ForgeNeo);
+        _engine.ImageIds[ComfyUi] = "sha256:comfy";
+        _engine.ImageIds[ForgeNeo] = "sha256:forge";
+        _engine.GpuCheckOf = image => image == "sha256:comfy" ? new GpuAccessCheck(false, "nvidia-container-cli: requirement error: unsatisfied condition: cuda>=13.0") : null;
+
+        await StartSupervisorAsync();
+        await MakeAvailableAsync();
+
+        Assert.That(_engine.Pulls, Is.EqualTo(new[] { Ubuntu }));
+        Assert.That(_engine.GpuCheckImages, Is.EqualTo(new[] { "sha256:comfy", "sha256:forge" }));
+    }
+
+    [Test]
+    public async Task AGpuCheck_DoesNotHideALocalDownloadFailureWithACachedRunner()
+    {
+        _engine.AddImage(ComfyUi);
+        _engine.PullFails = true;
+        _engine.PullFailureOutput = "no space left on device";
+        var supervisor = await StartSupervisorAsync();
+        supervisor.RequestStart();
+
+        await WaitForStateAsync(SupervisorState.Faulted);
+        Assert.That(supervisor.View.Fault?.Kind, Is.EqualTo(FaultKind.DiskFull));
+        Assert.That(_engine.GpuCheckImages, Is.Empty);
     }
 
     [Test]

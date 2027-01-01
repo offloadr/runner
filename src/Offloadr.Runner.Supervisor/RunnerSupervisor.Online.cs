@@ -1110,6 +1110,7 @@ public sealed partial class RunnerSupervisor
         Update(view => view with
         {
             State = SupervisorState.Running,
+            GpuCheckTarget = (_runningEngine, _runningImageId),
             Message = launchId is null
                 ? $"{reconnected} An earlier version of the app started it, so it is not stopped by itself: stop the runner to replace it."
                 : reconnected,
@@ -1880,6 +1881,7 @@ public sealed partial class RunnerSupervisor
                 engine,
                 _ownsContainer && SameEngine(_runningEngine, engine) ? _runningImageId : null,
                 mayDownload,
+                CatalogOf(Credentials(settings))?.Templates ?? BuiltInLaunchPlanCatalog.Templates,
                 settings.SelectedGpuUuid,
                 View.HostGpus ?? HostGpuReport.None("Not checked yet."));
         }
@@ -1927,7 +1929,12 @@ public sealed partial class RunnerSupervisor
         var found = Get(step.Checked);
         if (found.Check is { } check)
         {
-            Update(view => view with { GpuAccess = check });
+            // A preflight on another engine must not redirect Status away from a running container.
+            Update(view => view with
+            {
+                GpuAccess = check,
+                GpuCheckTarget = _ownsContainer ? view.GpuCheckTarget : (engine, found.ProvedRunnerImageId),
+            });
         }
 
         if (found.Problem is { } problem)

@@ -227,26 +227,27 @@ internal sealed class SupervisorEffects(
     // Official Ubuntu 24.04 image index. NVIDIA's runtime supplies nvidia-smi and its driver libraries.
     internal const string GpuCheckImage = "docker.io/library/ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09";
 
-    private async Task<string?> LocalGpuCheckImageAsync(string? runningImageId, CancellationToken cancellationToken)
+    private async Task<string?> LocalGpuCheckImageAsync(string? localImageId, CancellationToken cancellationToken)
     {
         if (await engine.InspectImageAsync(GpuCheckImage, cancellationToken).ConfigureAwait(false) is not null)
         {
             return GpuCheckImage;
         }
 
-        // An update can take over a running container before Ubuntu has been downloaded. Only its
-        // exact image on this engine can stand in for Ubuntu, so no download competes with the session.
-        return runningImageId is { Length: > 0 } && await engine.InspectImageAsync(runningImageId, cancellationToken).ConfigureAwait(false) is not null
-            ? runningImageId
+        // An adopted container or a check during a registry outage may have used a local runner.
+        // Only reuse that exact image on its own engine, even if its tag has moved since.
+        return localImageId is { Length: > 0 } && await engine.InspectImageAsync(localImageId, cancellationToken).ConfigureAwait(false) is not null
+            ? localImageId
             : null;
     }
 
     /// <summary>The Status page's check: Docker missing or not answering is a failed check to show, not an error.</summary>
-    public async Task<GpuAccessCheck> CheckGpuAccessForViewAsync(string? runningImageId, CancellationToken cancellationToken)
+    public async Task<GpuAccessCheck> CheckGpuAccessForViewAsync(string? localImageId, Selected on, CancellationToken cancellationToken)
     {
+        using var onEngine = selection.Use(on);
         try
         {
-            return await LocalGpuCheckImageAsync(runningImageId, cancellationToken).ConfigureAwait(false) is not { } image
+            return await LocalGpuCheckImageAsync(localImageId, cancellationToken).ConfigureAwait(false) is not { } image
                 ? new GpuAccessCheck(false, "Start the runner once to download Ubuntu for the GPU check.") { Inconclusive = true }
                 : await engine.CheckGpuAccessAsync(image, cancellationToken).ConfigureAwait(false);
         }
@@ -260,10 +261,7 @@ internal sealed class SupervisorEffects(
     {
         try
         {
-            using (selection.Use(on))
-            {
-                return await CheckGpuAccessForViewAsync(runningImageId, cancellationToken).ConfigureAwait(false);
-            }
+            return await CheckGpuAccessForViewAsync(runningImageId, on, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -891,6 +889,7 @@ internal sealed class SupervisorEffects(
         Selected Engine,
         string? RunningImageId,
         bool MayDownload,
+        IReadOnlyList<LaunchTemplate> Templates,
         string? ChosenGpu,
         HostGpuReport HostGpus);
 
@@ -937,6 +936,11 @@ internal sealed class SupervisorEffects(
                 onDownload();
                 await PullCoreAsync(image, onProgress, cancellationToken).ConfigureAwait(false);
             }
+            catch (ContainerEngineException ex) when (ex.Kind is FaultKind.RegistryUnreachable or FaultKind.ImageUnavailable)
+            {
+                onChecking();
+                return await CheckCachedRunnerAsync(request, cancellationToken).ConfigureAwait(false) ?? new GpuChecked(ex.Message, ex.Kind);
+            }
             catch (ContainerEngineException ex)
             {
                 return new GpuChecked(ex.Message, ex.Kind);
@@ -945,6 +949,36 @@ internal sealed class SupervisorEffects(
             onChecking();
         }
 
+        return await CheckGpuAndInventoryAsync(request, image, cancellationToken).ConfigureAwait(false);
+    }
+
+    // Docker Hub may be blocked or rate-limited on a computer that already has working runner images.
+    // Only try local images from this runner's catalog, by ID. Never pull an editor to check the GPU.
+    private async Task<GpuChecked?> CheckCachedRunnerAsync(GpuCheckRequest request, CancellationToken cancellationToken)
+    {
+        GpuChecked? result = null;
+        var tried = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var template in request.Templates)
+        {
+            if (await engine.InspectImageAsync(template.Image, cancellationToken).ConfigureAwait(false) is not { Id.Length: > 0 } cached ||
+                !tried.Add(cached.Id))
+            {
+                continue;
+            }
+
+            log("supervisor: Ubuntu could not be downloaded. Checking GPU access with a cached runner image.");
+            result = await CheckGpuAndInventoryAsync(request, cached.Id, cancellationToken).ConfigureAwait(false);
+            if (result.Check is not { Succeeded: false, Inconclusive: false } check || !EngineFailureClassifier.ConcernsOneImage(check.Output))
+            {
+                break;
+            }
+        }
+
+        return result;
+    }
+
+    private async Task<GpuChecked> CheckGpuAndInventoryAsync(GpuCheckRequest request, string image, CancellationToken cancellationToken)
+    {
         var proved = await CheckGpuWithAsync(image, request.ChosenGpu, cancellationToken).ConfigureAwait(false);
         if (proved is not { Problem: null, Check: { } check })
         {
