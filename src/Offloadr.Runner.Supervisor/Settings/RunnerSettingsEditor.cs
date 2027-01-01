@@ -1,11 +1,8 @@
-using Offloadr.Runner.Supervisor.LaunchPlans;
-
 namespace Offloadr.Runner.Supervisor.Settings;
 
 /// <summary>The settings as a form shows and edits them, before they are checked and saved.</summary>
 public sealed record SettingsForm(
     string? RunnerKey,
-    string? SelectedEditorTemplate,
     string? LocalModelsDirectory,
     string? OffloadrApiOrigin,
     string? ContainerEngineExecutable,
@@ -26,7 +23,6 @@ public sealed record SettingsForm(
     private SettingsForm Normalized() => this with
     {
         RunnerKey = Text(RunnerKey),
-        SelectedEditorTemplate = Text(SelectedEditorTemplate),
         LocalModelsDirectory = Text(LocalModelsDirectory),
         OffloadrApiOrigin = Text(OffloadrApiOrigin) ?? RunnerSettings.DefaultOffloadrApiOrigin,
         ContainerEngineExecutable = Text(ContainerEngineExecutable),
@@ -54,7 +50,6 @@ public sealed class RunnerSettingsEditor(IRunnerSettingsStore store)
         var settings = store.Current;
         return new SettingsForm(
             settings.RunnerKey,
-            settings.SelectedEditorTemplate ?? BuiltInLaunchPlanCatalog.Templates[0].EditorTemplate,
             settings.LocalModelsDirectory,
             settings.OffloadrApiOrigin,
             settings.ContainerEngineExecutable,
@@ -73,7 +68,6 @@ public sealed class RunnerSettingsEditor(IRunnerSettingsStore store)
         var settings = new RunnerSettings
         {
             RunnerKey = form.RunnerKey,
-            SelectedEditorTemplate = form.SelectedEditorTemplate,
             LocalModelsDirectory = form.LocalModelsDirectory,
             OffloadrApiOrigin = string.IsNullOrWhiteSpace(form.OffloadrApiOrigin) ? RunnerSettings.DefaultOffloadrApiOrigin : form.OffloadrApiOrigin,
             ContainerEngineExecutable = form.ContainerEngineExecutable,

@@ -224,13 +224,30 @@ internal sealed class SupervisorEffects(
 
     // The view's own GPU check
 
+    // Official Ubuntu 24.04 image index. NVIDIA's runtime supplies nvidia-smi and its driver libraries.
+    internal const string GpuCheckImage = "docker.io/library/ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09";
+
+    private async Task<string?> LocalGpuCheckImageAsync(string? runningImageId, CancellationToken cancellationToken)
+    {
+        if (await engine.InspectImageAsync(GpuCheckImage, cancellationToken).ConfigureAwait(false) is not null)
+        {
+            return GpuCheckImage;
+        }
+
+        // An update can take over a running container before Ubuntu has been downloaded. Only its
+        // exact image on this engine can stand in for Ubuntu, so no download competes with the session.
+        return runningImageId is { Length: > 0 } && await engine.InspectImageAsync(runningImageId, cancellationToken).ConfigureAwait(false) is not null
+            ? runningImageId
+            : null;
+    }
+
     /// <summary>The Status page's check: Docker missing or not answering is a failed check to show, not an error.</summary>
-    public async Task<GpuAccessCheck> CheckGpuAccessForViewAsync(string? image, CancellationToken cancellationToken)
+    public async Task<GpuAccessCheck> CheckGpuAccessForViewAsync(string? runningImageId, CancellationToken cancellationToken)
     {
         try
         {
-            return image is null || await engine.InspectImageAsync(image, cancellationToken).ConfigureAwait(false) is null
-                ? new GpuAccessCheck(false, "Start the runner once so its image is downloaded, then check again.")
+            return await LocalGpuCheckImageAsync(runningImageId, cancellationToken).ConfigureAwait(false) is not { } image
+                ? new GpuAccessCheck(false, "Start the runner once to download Ubuntu for the GPU check.") { Inconclusive = true }
                 : await engine.CheckGpuAccessAsync(image, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is ContainerEngineException or ProcessStartException)
@@ -239,13 +256,13 @@ internal sealed class SupervisorEffects(
         }
     }
 
-    public async Task<GpuAccessCheck?> CheckGpuAccessQuietlyAsync(string? image, Selected on, CancellationToken cancellationToken)
+    public async Task<GpuAccessCheck?> CheckGpuAccessQuietlyAsync(string? runningImageId, Selected on, CancellationToken cancellationToken)
     {
         try
         {
             using (selection.Use(on))
             {
-                return await CheckGpuAccessForViewAsync(image, cancellationToken).ConfigureAwait(false);
+                return await CheckGpuAccessForViewAsync(runningImageId, cancellationToken).ConfigureAwait(false);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -868,13 +885,11 @@ internal sealed class SupervisorEffects(
 
     // The GPU check
 
-    /// <param name="Candidates">Images to check in if one is here, in order of preference.</param>
-    /// <param name="Preferred">The image to download when none is here; null when the plan names none.</param>
+    /// <param name="RunningImageId">The exact image of a container already running on this engine, if any.</param>
     /// <param name="HostGpus">This computer's own list, to tell whether it can describe what containers get.</param>
     public sealed record GpuCheckRequest(
         Selected Engine,
-        IReadOnlyList<string> Candidates,
-        LaunchTemplate? Preferred,
+        string? RunningImageId,
         bool MayDownload,
         string? ChosenGpu,
         HostGpuReport HostGpus);
@@ -890,84 +905,36 @@ internal sealed class SupervisorEffects(
         FaultKind Kind,
         GpuAccessCheck? Check = null,
         IReadOnlyList<HostGpu>? Inventory = null,
-        string? Image = null,
         bool GpuLost = false,
-        string? ImageId = null);
+        string? ProvedRunnerImageId = null);
 
-    /// <summary>
-    /// Proves containers of an engine reach the GPU, with a runner image this computer already has (or,
-    /// when it may, downloads the one for the editor in Settings).
-    /// </summary>
-    /// <param name="onDownload">Called when a download begins, with the editor's label.</param>
+    /// <summary>Checks GPU access independently of the editor a session will run.</summary>
+    /// <param name="onDownload">Called when the Ubuntu download begins.</param>
     /// <param name="onProgress">Called as the download goes on.</param>
     /// <param name="onChecking">Called when the download is done and the check itself begins.</param>
     public async Task<GpuChecked> CheckGpuAsync(
         GpuCheckRequest request,
         RunnerImageGate imageGate,
-        Action<string> onDownload,
+        Action onDownload,
         Action<PullProgress?> onProgress,
         Action onChecking,
         CancellationToken cancellationToken)
     {
         using var onEngine = selection.Use(request.Engine);
 
-        // With each image that is here, until containers of one reach the GPU: an image can need more of
-        // the driver than another does. (A check that was not answered is the answer: the others would hang as well.)
-        // Each as the exact image it is now: a tag moved meanwhile is not credited with what another image showed.
-        string? image = null;
-        string? imageId = null;
-        GpuChecked? proved = null;
-        GpuChecked? refused = null;
-        var preferredTried = false;
-        foreach (var candidate in request.Candidates)
-        {
-            if (await engine.InspectImageAsync(candidate, cancellationToken).ConfigureAwait(false) is not { } here)
-            {
-                continue;
-            }
-
-            preferredTried |= string.Equals(candidate, request.Preferred?.Image, StringComparison.Ordinal);
-            var exact = RunnerSupervisor.ExactImage(candidate, here);
-            proved = await CheckGpuWithAsync(exact, request.ChosenGpu, cancellationToken).ConfigureAwait(false);
-            if (proved.Problem is null)
-            {
-                (image, imageId) = (exact, here.Id);
-                break;
-            }
-
-            refused ??= proved;
-            if (proved.Kind != FaultKind.GpuUnavailable || proved.Check is { Inconclusive: true })
-            {
-                return proved;
-            }
-        }
-
-        if (image is null && refused is not null &&
-            (preferredTried || !request.MayDownload || request.Preferred is null || !EngineFailureClassifier.ConcernsOneImage(refused.Check?.Output)))
-        {
-            // No image that is here reaches it. The one for the editor in Settings is downloaded to find out
-            // only when the failure is of an image, not of the engine or the driver.
-            return refused;
-        }
-
+        var image = await LocalGpuCheckImageAsync(request.RunningImageId, cancellationToken).ConfigureAwait(false);
         if (image is null)
         {
-            if (request.Preferred is not { } preferred)
-            {
-                return new GpuChecked("No runner image is available for your editor.", FaultKind.NoImageForEditor);
-            }
-
             if (!request.MayDownload)
             {
-                return new GpuChecked("Checking the GPU on this container engine needs a runner image it does not have yet; it is downloaded once the runner container here has stopped.", FaultKind.Unknown);
+                return new GpuChecked("The GPU check needs Ubuntu on this engine. It will download after the running container stops.", FaultKind.Unknown);
             }
 
-            // A first start: an image is needed to check the GPU, and the first session needs it anyway.
-            image = preferred.Image;
+            image = GpuCheckImage;
             using var pulling = await imageGate.EnterUseAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                onDownload(preferred.Label);
+                onDownload();
                 await PullCoreAsync(image, onProgress, cancellationToken).ConfigureAwait(false);
             }
             catch (ContainerEngineException ex)
@@ -975,19 +942,10 @@ internal sealed class SupervisorEffects(
                 return new GpuChecked(ex.Message, ex.Kind);
             }
 
-            if (await engine.InspectImageAsync(image, cancellationToken).ConfigureAwait(false) is { } downloaded)
-            {
-                (image, imageId) = (RunnerSupervisor.ExactImage(image, downloaded), downloaded.Id);
-            }
-
             onChecking();
         }
 
-        if (proved is not { Problem: null })
-        {
-            proved = await CheckGpuWithAsync(image, request.ChosenGpu, cancellationToken).ConfigureAwait(false);
-        }
-
+        var proved = await CheckGpuWithAsync(image, request.ChosenGpu, cancellationToken).ConfigureAwait(false);
         if (proved is not { Problem: null, Check: { } check })
         {
             return proved;
@@ -1023,8 +981,8 @@ internal sealed class SupervisorEffects(
             }
         }
 
-        // (By its ID: what a launch of that image, however it is named, is compared by.)
-        return new GpuChecked(null, FaultKind.Unknown, check, inventory, image, ImageId: imageId);
+        // A successful Ubuntu check says nothing about an editor image's driver requirements.
+        return proved with { Inventory = inventory, ProvedRunnerImageId = image == GpuCheckImage ? null : image };
     }
 
     /// <summary>Proves containers of <paramref name="image"/>, which is here, reach the GPU on that engine.</summary>
@@ -1051,7 +1009,7 @@ internal sealed class SupervisorEffects(
         // agent would bind the editor to a GPU its container does not have.
         return chosenGpu is { } chosen && !check.Output.Contains(chosen, StringComparison.OrdinalIgnoreCase)
             ? new GpuChecked($"Containers cannot use the GPU chosen in Settings ({chosen}). Choose another GPU under Advanced, or check the NVIDIA driver.", FaultKind.GpuUnavailable, check, GpuLost: true)
-            : new GpuChecked(null, FaultKind.Unknown, check, Image: image);
+            : new GpuChecked(null, FaultKind.Unknown, check);
     }
 
     private async Task PullCoreAsync(string image, Action<PullProgress?> onProgress, CancellationToken cancellationToken)

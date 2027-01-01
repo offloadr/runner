@@ -17,7 +17,7 @@ public enum SupervisorState
     /// <summary>Offered to Offloadr as a launcher, with no runner container running.</summary>
     Available,
 
-    /// <summary>Downloading a runner image, for a session or for the first GPU check.</summary>
+    /// <summary>Downloading Ubuntu for the GPU check or an editor image for a session.</summary>
     Pulling,
 
     /// <summary>Starting the runner container a session needs.</summary>
@@ -110,7 +110,7 @@ public sealed record SupervisorView(
             LauncherConnection.Refused or LauncherConnection.Unreachable => "Not connected to Offloadr",
             _ => "Connecting…",
         },
-        SupervisorState.Pulling => LaunchingEditor is { } downloading ? $"Downloading {downloading}…" : "Downloading the image…",
+        SupervisorState.Pulling => LaunchingEditor is { } downloading ? $"Downloading {downloading}…" : "Downloading Ubuntu…",
         SupervisorState.Starting => (LaunchingEditor ?? EditorName(ActiveTemplate)) is { } starting ? $"Starting {starting}…" : "Starting…",
         SupervisorState.Running when HasActiveSession => EditorName(ActiveTemplate) is { } serving ? $"{serving} session running" : "Session running",
         SupervisorState.Running => IsReady ? "Ready for sessions" : "Running",

@@ -606,9 +606,9 @@ public sealed partial class RunnerSupervisor
             return;
         }
 
-        var image = View.ActiveTemplate?.Image ?? (View.Plan ?? BuiltInLaunchPlanCatalog.Plan()).Choose(_settings.Current)?.Image;
+        var runningImageId = _ownsContainer ? _runningImageId : null;
         var engine = _containerEngine ?? _engineSelection.Current;
-        Start(_auxiliarySlot, "gpu access", token => _fx.CheckGpuAccessQuietlyAsync(image, engine, token), result =>
+        Start(_auxiliarySlot, "gpu access", token => _fx.CheckGpuAccessQuietlyAsync(runningImageId, engine, token), result =>
         {
             if (result.Value is { } check)
             {
@@ -1115,6 +1115,7 @@ public sealed partial class RunnerSupervisor
                 : reconnected,
             Plan = plan ?? view.Plan,
             ActiveTemplate = template,
+            Image = container.ImageId is { Length: > 0 } id ? new ImageInfo(id, null) : null,
         });
         adopting.Outcome = true;
         return true;
@@ -1696,7 +1697,7 @@ public sealed partial class RunnerSupervisor
 
         if (_planRejectedFor == credentials)
         {
-            // Offloadr refused the key: said now, not after a download of several gigabytes.
+            // Report a rejected key before downloading the GPU check image.
             const string refused = "Offloadr did not accept the runner key. Check it in Settings, or create a new one in the Offloadr web app.";
             if (automatic)
             {
@@ -1717,15 +1718,7 @@ public sealed partial class RunnerSupervisor
 
         if (gpu.Problem is { } problem)
         {
-            if (problem.Kind == FaultKind.NoImageForEditor)
-            {
-                Fault(problem.Message, problem.Kind);
-            }
-            else
-            {
-                FailStart(problem.Message, automatic, problem.Kind);
-            }
-
+            FailStart(problem.Message, automatic, problem.Kind);
             return false;
         }
 
@@ -1823,7 +1816,7 @@ public sealed partial class RunnerSupervisor
         {
             return (target, (gpuProblem.Message, gpuProblem.Kind, gpuProblem.Kind == FaultKind.GpuUnavailable
                 ? "Containers on this computer cannot use the GPU."
-                : "The runner image for the GPU check could not be prepared."));
+                : "The Ubuntu image for the GPU check could not be prepared."));
         }
 
         return (target, null);
@@ -1843,9 +1836,8 @@ public sealed partial class RunnerSupervisor
     }
 
     /// <summary>
-    /// Proves containers of <paramref name="engine"/> reach the GPU, with a runner image this computer
-    /// already has (or downloads the one for the editor in Settings). Kept until the engine, its context or
-    /// the GPU choice changes. Null while it is under way; otherwise whether they do, or why not.
+    /// Checks GPU access on <paramref name="engine"/> with Ubuntu. Keeps the result until the
+    /// engine, context or GPU choice changes, or the computer wakes from sleep.
     /// </summary>
     /// <param name="mayDownload">
     /// False while a container runs: the check waits for an image that is here (or for the container to
@@ -1884,15 +1876,9 @@ public sealed partial class RunnerSupervisor
                 _checked = _checked with { Engine = previousEngine, Gpu = previousGpu, PassedFor = null };
             }
 
-            var plan = View.Plan ?? BuiltInLaunchPlanCatalog.Plan();
-            var preferred = plan.Choose(settings);
-
-            // The running container's own image first, on its engine: already here, whatever the catalog names now.
-            string[] running = _ownsContainer && _runningImageId is { } runningId && SameEngine(_runningEngine, engine) ? [runningId] : [];
             step.Request = new SupervisorEffects.GpuCheckRequest(
                 engine,
-                [.. running.Concat(new[] { preferred }.Concat(plan.Templates).OfType<LaunchTemplate>().Select(template => template.Image)).Distinct(StringComparer.Ordinal)],
-                preferred,
+                _ownsContainer && SameEngine(_runningEngine, engine) ? _runningImageId : null,
                 mayDownload,
                 settings.SelectedGpuUuid,
                 View.HostGpus ?? HostGpuReport.None("Not checked yet."));
@@ -1907,12 +1893,16 @@ public sealed partial class RunnerSupervisor
         if (Need(_main, step.Checked, key, token => _fx.CheckGpuAsync(
                 request,
                 ImageGate,
-                label => Post(() =>
+                () => Post(() =>
                 {
                     if (Showing())
                     {
-                        Update(view => view with { LaunchingEditor = null });
-                        Set(SupervisorState.Pulling, $"Downloading {label} to check the GPU. The first download is large and can take a while.");
+                        Update(view => view with
+                        {
+                            State = SupervisorState.Pulling,
+                            LaunchingEditor = null,
+                            Message = "Downloading Ubuntu to check the GPU…",
+                        });
                     }
                 }),
                 progress => Post(() =>
@@ -1964,7 +1954,7 @@ public sealed partial class RunnerSupervisor
             Inventory = found.Inventory,
         };
         _gpuProvedImages.Clear();
-        if (found.ImageId is { Length: > 0 } provedImage)
+        if (found.ProvedRunnerImageId is { Length: > 0 } provedImage)
         {
             _gpuProvedImages.Add(provedImage);
         }

@@ -58,7 +58,7 @@ public sealed class ControlPlaneLaunchPlanProvider : ILaunchPlanProvider, IDispo
         }
         catch (RpcException ex) when (ex.StatusCode is StatusCode.Unimplemented or StatusCode.NotFound)
         {
-            return BuiltInLaunchPlanCatalog.Plan("This Offloadr server does not suggest a runner image yet, so the editor chosen in Settings is used.");
+            return BuiltInLaunchPlanCatalog.Plan("This Offloadr server does not provide an editor catalog. Using the built-in list.");
         }
         catch (RpcException ex) when (ex.StatusCode is StatusCode.Unauthenticated or StatusCode.PermissionDenied)
         {
@@ -67,13 +67,13 @@ public sealed class ControlPlaneLaunchPlanProvider : ILaunchPlanProvider, IDispo
         catch (RpcException ex) when (!cancellationToken.IsCancellationRequested)
         {
             return BuiltInLaunchPlanCatalog.Plan(
-                $"Could not reach Offloadr ({ex.StatusCode}), so the editor chosen in Settings is used.",
+                $"Could not reach Offloadr ({ex.StatusCode}). Using the built-in editor list.",
                 LaunchPlanSource.Unreachable);
         }
         catch (HttpRequestException ex)
         {
             return BuiltInLaunchPlanCatalog.Plan(
-                $"Could not reach Offloadr ({ex.Message}), so the editor chosen in Settings is used.",
+                $"Could not reach Offloadr ({ex.Message}). Using the built-in editor list.",
                 LaunchPlanSource.Unreachable);
         }
 

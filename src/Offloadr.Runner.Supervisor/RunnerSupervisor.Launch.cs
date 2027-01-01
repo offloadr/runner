@@ -1002,7 +1002,7 @@ public sealed partial class RunnerSupervisor
     private static string ExactImage(Flight flight)
         => flight.Image is { } image ? ExactImage(flight.Template!.Image, image) : flight.Template!.Image;
 
-    internal static string ExactImage(string reference, ImageInfo image)
+    private static string ExactImage(string reference, ImageInfo image)
         => reference.Contains('@', StringComparison.Ordinal) || image.Id.Length == 0 ? reference : image.Id;
 
     /// <summary>
@@ -1281,7 +1281,13 @@ public sealed partial class RunnerSupervisor
             if (Once(ref flight.PullAnnounced))
             {
                 Report(flight, RunnerLaunchPhase.Downloading);
-                Set(SupervisorState.Pulling, $"Downloading {label} for a session. The first download is large and can take a while.");
+                // Preflight may have downloaded Ubuntu since this launch began.
+                Update(view => view with
+                {
+                    State = SupervisorState.Pulling,
+                    LaunchingEditor = SupervisorView.EditorName(template),
+                    Message = $"Downloading {label} for a session. The first download is large and can take a while.",
+                });
             }
 
             bool Pulling() => ReferenceEquals(_flight, flight) && _main.Job is { } job && job.Key == pullKey;

@@ -167,7 +167,6 @@ public static partial class DiagnosticsReport
         Line(text, "Models folder", string.IsNullOrWhiteSpace(settings.LocalModelsDirectory) ? "none" : settings.LocalModelsDirectory);
         Line(text, "Download models", YesNo(settings.DownloadModels));
         Line(text, "Docker executable", string.IsNullOrWhiteSpace(settings.ContainerEngineExecutable) ? "found automatically" : settings.ContainerEngineExecutable);
-        Line(text, "Editor in Settings", settings.SelectedEditorTemplate);
         Line(text, "Make this GPU available when the app opens", YesNo(settings.AutoStart));
         Line(text, "Keep awake during sessions", YesNo(settings.KeepAwakeDuringSessions));
         Line(text, "GPU in Settings", string.IsNullOrWhiteSpace(settings.GpuUuid) ? "all" : settings.GpuUuid.Trim());

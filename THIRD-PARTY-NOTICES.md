@@ -36,6 +36,8 @@ to the same agreement. Setup and the full update contain these materials. Each W
 
 The Microsoft Edge WebView2 Runtime, Docker and the NVIDIA driver are not part of the app; they are installed separately, under their own terms.
 
+For its GPU check the desktop app downloads the [official Ubuntu 24.04 image](https://hub.docker.com/_/ubuntu) directly from Docker Hub. The Windows installer does not include that image.
+
 ## Runner container images
 
 Each image layers the agent, `aria2` and the model VFS shim (`liboffloadr_model_vfs.so`, built from `src/Offloadr.Runner.Linux/VfsShim/model_vfs.c`) on a public editor image. The runner license covers the runner code. The base layers include both open-source and proprietary software.

@@ -35,10 +35,10 @@ public class RealControlPlaneTests
         Assert.Multiple(() =>
         {
             Assert.That(plan.Templates, Is.Not.Empty);
-            Assert.That(plan.Choose(settings), Is.Not.Null);
+            Assert.That(plan.Templates.Select(template => template.Image), Has.None.Empty);
             if (plan.Source == LaunchPlanSource.BuiltIn)
             {
-                Assert.That(plan.Notice, Does.Contain("does not suggest a runner image yet"), "Expected UNIMPLEMENTED, not a connection failure.");
+                Assert.That(plan.Notice, Does.Contain("does not provide an editor catalog"), "Expected UNIMPLEMENTED, not a connection failure.");
             }
         });
     }

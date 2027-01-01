@@ -29,14 +29,6 @@
                         </div>
                     </MudStack>
 
-                    <MudSelect T="string" @bind-Value="_editorTemplate" Label="Editor for the GPU check" Variant="Variant.Outlined"
-                               HelperText="@EditorHelp">
-                        @foreach (var template in Templates)
-                        {
-                            <MudSelectItem Value="@template.EditorTemplate">@template.Label</MudSelectItem>
-                        }
-                    </MudSelect>
-
                     <MudStack Row="true" AlignItems="AlignItems.Start" Spacing="2">
                         <MudTextField T="string" @bind-Value="_modelsDirectory" Immediate="true" Label="Models folder (optional)" Variant="Variant.Outlined" Clearable="true"
                                       HelperText="Your model files. Offloadr uses the ones that match what a workflow needs, and saves the models it downloads here." />
@@ -145,7 +137,6 @@
 
 @code {
     private string? _runnerKey;
-    private string? _editorTemplate;
     private string? _modelsDirectory;
     private string? _origin;
     private string? _engineExecutable;
@@ -164,7 +155,7 @@
     private SettingsForm _saved = null!;
     private bool _savedStartAtSignIn;
 
-    private SettingsForm Form => new(_runnerKey, _editorTemplate, _modelsDirectory, _origin, _engineExecutable, _autoStart, _downloadModels, _keepAwake, _comfyUiArguments, _forgeNeoArguments, _gpuUuid, _warmMinutes);
+    private SettingsForm Form => new(_runnerKey, _modelsDirectory, _origin, _engineExecutable, _autoStart, _downloadModels, _keepAwake, _comfyUiArguments, _forgeNeoArguments, _gpuUuid, _warmMinutes);
 
     // Stands for no choice in the select, which then saves a blank GPU.
     private const string AllGpus = "all";
@@ -204,11 +195,6 @@
 
     private bool HasChanges => !Form.SameAs(_saved) || _startAtSignIn != _savedStartAtSignIn;
 
-    private IReadOnlyList<LaunchTemplate> Templates
-        => View.Plan?.Source == LaunchPlanSource.ControlPlane ? View.Plan.Templates : BuiltInLaunchPlanCatalog.Templates;
-
-    private string EditorHelp => "Its runner image is downloaded on a first start to check that containers can use the GPU. Sessions start the editor you choose in Offloadr.";
-
     /// <summary>Said once for Settings and Setup: people read "runner" as an editor, and expect it to start.</summary>
     internal const string AutoStartHelp
         = "Offers this GPU to Offloadr in the background. An editor such as ComfyUI starts only when you open a session with it in Offloadr.";
@@ -218,7 +204,6 @@
         base.OnInitialized();
         var form = SettingsEditor.Load();
         _runnerKey = form.RunnerKey;
-        _editorTemplate = form.SelectedEditorTemplate;
         _modelsDirectory = form.LocalModelsDirectory;
         _origin = form.OffloadrApiOrigin;
         _engineExecutable = form.ContainerEngineExecutable;

@@ -67,7 +67,8 @@ public static class EnvironmentChecks
 
     public static EnvironmentCheck GpuInContainers(SupervisorView view) => view.GpuAccess switch
     {
-        null => new EnvironmentCheck("GPU inside containers", null, "Checked with the runner image once it is downloaded."),
+        null => new EnvironmentCheck("GPU inside containers", null, "The runner checks GPU access with Ubuntu when you start it."),
+        { Inconclusive: true } check => new EnvironmentCheck("GPU inside containers", null, check.Output),
         { Succeeded: true } check => new EnvironmentCheck(
             "GPU inside containers",
             true,

@@ -7,7 +7,7 @@ namespace Offloadr.Runner.Supervisor.Tests;
 
 public class ControlPlaneLaunchPlanProviderTests
 {
-    private static readonly RunnerSettings Settings = new() { RunnerKey = "runner-key", SelectedEditorTemplate = "forge-neo:neo" };
+    private static readonly RunnerSettings Settings = new() { RunnerKey = "runner-key" };
 
     [Test]
     public async Task UsesTheControlPlaneAnswer()
@@ -28,7 +28,7 @@ public class ControlPlaneLaunchPlanProviderTests
         {
             Assert.That(plan.Source, Is.EqualTo(LaunchPlanSource.ControlPlane));
             Assert.That(plan.RefreshInterval, Is.EqualTo(TimeSpan.FromMinutes(2)));
-            Assert.That(plan.Choose(Settings)?.Image, Is.EqualTo("ghcr.io/offloadr/runner-comfyui@sha256:abc"));
+            Assert.That(plan.Selected?.Image, Is.EqualTo("ghcr.io/offloadr/runner-comfyui@sha256:abc"));
         });
     }
 
@@ -45,7 +45,8 @@ public class ControlPlaneLaunchPlanProviderTests
         {
             Assert.That(plan.Source, Is.EqualTo(expectedSource));
             Assert.That(plan.Notice, Is.Not.Null);
-            Assert.That(plan.Choose(Settings)?.EditorTemplate, Is.EqualTo("forge-neo:neo"));
+            Assert.That(plan.Templates, Is.EqualTo(BuiltInLaunchPlanCatalog.Templates));
+            Assert.That(plan.Selected, Is.Null);
         });
     }
 

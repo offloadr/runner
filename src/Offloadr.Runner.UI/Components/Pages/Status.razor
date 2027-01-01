@@ -45,7 +45,6 @@
                 <MudSimpleTable Dense="true" Elevation="0" Class="mt-2 runner-facts">
                     <tbody>
                         <tr><th scope="row">Editor</th><td>@(Template?.Label ?? "Not chosen yet")</td></tr>
-                        <tr><th scope="row">Chosen by</th><td>@PlanSource</td></tr>
                         <tr><th scope="row">Session</th><td>@(View.RunnerStatus is null ? "–" : View.HasActiveSession ? "In use" : "Idle")</td></tr>
                         <tr><th scope="row">Agent version</th><td title="@View.RunnerStatus?.Version">@(SupervisorView.ShortVersion(View.RunnerStatus?.Version) ?? "–")</td></tr>
                         <tr><th scope="row">Unexpected exits</th><td>@View.UnexpectedExits</td></tr>
@@ -93,17 +92,9 @@
     // Enough to fill a tall window; Logs has the rest.
     private const int TailLines = 60;
 
-    private LaunchTemplate? Template => View.ActiveTemplate ?? (View.Plan ?? BuiltInLaunchPlanCatalog.Plan()).Choose(SettingsStore.Current);
+    private LaunchTemplate? Template => View.ActiveTemplate ?? View.Plan?.Selected;
 
     private string? Digest => View.Image?.RepoDigest is { } digest && digest.Contains('@') ? digest[(digest.IndexOf('@') + 1)..] : null;
-
-    private string PlanSource => View.Plan?.Source switch
-    {
-        LaunchPlanSource.ControlPlane => "Offloadr, from your editor selection",
-        LaunchPlanSource.BuiltIn => "Your choice in Settings",
-        LaunchPlanSource.Unreachable => "Your choice in Settings, while Offloadr cannot be reached",
-        _ => "–",
-    };
 
     protected override void OnInitialized()
     {

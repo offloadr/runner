@@ -1,6 +1,5 @@
 using Offloadr.Runner.Supervisor.Containers;
 using Offloadr.Runner.Supervisor.LaunchPlans;
-using Offloadr.Runner.Supervisor.Settings;
 
 namespace Offloadr.Runner.Supervisor;
 
@@ -10,7 +9,7 @@ public enum RunnerImageUse
     /// <summary>The runner runs it now.</summary>
     Running,
 
-    /// <summary>The editor Offloadr or Settings chose runs it: removing it only downloads it again.</summary>
+    /// <summary>The editor selected in Offloadr uses this image.</summary>
     Chosen,
 
     /// <summary>For another editor than the one chosen: removing it frees the space until that editor is chosen.</summary>
@@ -106,24 +105,22 @@ public sealed class RunnerImages
 {
     private readonly Func<SupervisorView> _view;
     private readonly IContainerEngine _engine;
-    private readonly IRunnerSettingsStore _settings;
     private readonly RunnerImageGate _gate;
 
-    public RunnerImages(RunnerSupervisor supervisor, IContainerEngine engine, IRunnerSettingsStore settings)
-        : this(() => supervisor.View, engine, settings, supervisor.ImageGate)
+    public RunnerImages(RunnerSupervisor supervisor, IContainerEngine engine)
+        : this(() => supervisor.View, engine, supervisor.ImageGate)
     {
     }
 
-    internal RunnerImages(Func<SupervisorView> view, IContainerEngine engine, IRunnerSettingsStore settings, RunnerImageGate? gate = null)
+    internal RunnerImages(Func<SupervisorView> view, IContainerEngine engine, RunnerImageGate? gate = null)
     {
         _view = view;
         _engine = engine;
-        _settings = settings;
         _gate = gate ?? new RunnerImageGate();
     }
 
     public async Task<IReadOnlyList<RunnerImage>> ListAsync(CancellationToken cancellationToken = default)
-        => Classify(await _engine.ListImagesAsync(cancellationToken).ConfigureAwait(false), _view(), _settings.Current);
+        => Classify(await _engine.ListImagesAsync(cancellationToken).ConfigureAwait(false), _view());
 
     /// <summary>Removes the image with <paramref name="imageId"/> when it is still one no runner uses.</summary>
     public async Task<ImageRemoval> RemoveAsync(string imageId, CancellationToken cancellationToken = default)
@@ -151,14 +148,14 @@ public sealed class RunnerImages
         // And again before each step that removes something: an editor chosen meanwhile (a launch of it waits
         // for this removal) keeps its image, and what was already removed stays removed.
         ImageRemoval? Stop() => Busy(_view()) ? ImageRemoval.Busy
-            : Classify([stored], _view(), _settings.Current).FirstOrDefault() is { CanRemove: true } ? null
+            : Classify([stored], _view()).FirstOrDefault() is { CanRemove: true } ? null
             : ImageRemoval.NotAllowed;
         if (Stop() is { } stop)
         {
             return stop;
         }
 
-        var image = Classify([stored], _view(), _settings.Current).Single();
+        var image = Classify([stored], _view()).Single();
 
         foreach (var tag in image.Tags)
         {
@@ -202,7 +199,7 @@ public sealed class RunnerImages
             or SupervisorState.Starting or SupervisorState.Stopping;
 
     /// <summary>The runner images among <paramref name="images"/>: what each is for, the running and chosen ones first.</summary>
-    internal static IReadOnlyList<RunnerImage> Classify(IEnumerable<StoredImage> images, SupervisorView view, RunnerSettings settings)
+    internal static IReadOnlyList<RunnerImage> Classify(IEnumerable<StoredImage> images, SupervisorView view)
     {
         var plan = view.Plan ?? BuiltInLaunchPlanCatalog.Plan();
         var templates = plan.Templates.Concat(BuiltInLaunchPlanCatalog.Templates);
@@ -212,7 +209,7 @@ public sealed class RunnerImages
         }
 
         var repositories = templates.Select(template => Repository(template.Image)).ToHashSet(StringComparer.Ordinal);
-        var wanted = new[] { plan.Choose(settings)?.Image, view.ActiveTemplate?.Image }.OfType<string>().ToArray();
+        var wanted = new[] { plan.Selected?.Image, view.ActiveTemplate?.Image }.OfType<string>().ToArray();
         var running = view.IsActive || view.State == SupervisorState.Stopping ? view.Image?.Id : null;
 
         var result = new List<RunnerImage>();
