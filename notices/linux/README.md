@@ -16,6 +16,7 @@ docker pull "$image"
 id=$(docker create "$image")
 docker cp "$id:/app/SOURCE.txt" .
 docker cp "$id:/app/installed.tsv" .
+docker cp "$id:/app/editor-assets.sha256" .
 docker cp "$id:/app/THIRD-PARTY-NOTICES.md" .
 docker cp "$id:/app/LICENSE.txt" .
 docker cp "$id:/app/notices" .
@@ -30,6 +31,15 @@ Dockerfile, build scripts and protocol. The labels `comfyui.sha` or
 `org.opencontainers.image.base.name` and `.base.digest` labels identify the
 exact editor build. The editor code, extensions and modifications as
 installed can also be copied from `/comfyui` or `/sd-webui-forge-neo`.
+
+The file `editor-assets.sha256` records the bundled tokenizer data and
+configuration under ComfyUI's `comfy/text_encoders` or Forge's
+`backend/huggingface`, plus Forge fonts under `modules`. Paths are relative
+to the installed editor directory. Run `sha256sum -c editor-assets.sha256`
+from a copy of that directory to compare its files. The inventory identifies
+the files shipped, independently of any later model downloads. Check a
+file's own terms before reuse. A tokenizer or configuration file does not
+grant permission to use related model weights.
 
 Official builds reference a data-only companion by digest in `SOURCE.txt`
 and in the signed runner image's `io.offloadr.runner.sources` label.

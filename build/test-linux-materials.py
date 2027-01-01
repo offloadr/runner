@@ -35,6 +35,15 @@ class LinuxMaterialsTests(unittest.TestCase):
             "upstream\tsome-package\t3\tpath\n",
         ])
 
+    def test_asset_hashes_are_relative_to_editor_and_exclude_code(self):
+        assets = self.root / "comfyui/comfy/text_encoders"
+        assets.mkdir(parents=True)
+        (assets / "tokenizer.json").write_bytes(b"abc")
+        (assets / "code.py").touch()
+        materials["record_assets"](self.root, "comfyui")
+        self.assertEqual((self.root / "app/editor-assets.sha256").read_text(),
+                         hashlib.sha256(b"abc").hexdigest() + "  comfy/text_encoders/tokenizer.json\n")
+
     def test_inventory_uses_source_version_and_normalizes_python_names(self):
         rows = self.inventory()
         self.assertIn(("dpkg", "util-linux-extra", "2:1.0+b1", "util-linux", "2:1.0"), rows)

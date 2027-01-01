@@ -72,6 +72,28 @@ def inventory(root, lock):
     return sorted(installed)
 
 
+def record_assets(root, folder):
+    # File names such as model indexes do not establish which weights or licenses apply.
+    # Record the actual bytes and paths, separately from the package manager inventory.
+    editor = root / folder
+    if folder == "comfyui":
+        assets = editor / "comfy/text_encoders"
+    else:
+        assets = editor / "backend/huggingface"
+    files = [p for p in assets.rglob("*") if p.is_file() and p.suffix not in {".py", ".pyc"}]
+    if not files:
+        raise ValueError(f"No editor assets found in {assets}")
+    if folder == "sd-webui-forge-neo":
+        files.extend(p for p in (editor / "modules").rglob("*") if p.suffix in {".ttf", ".woff2"})
+    with (root / "app/editor-assets.sha256").open("w", encoding="utf-8") as manifest:
+        for path in sorted(files):
+            if path.is_symlink() or not path.resolve().is_relative_to(editor.resolve()):
+                raise ValueError(f"Unexpected editor asset link: {path}")
+            with path.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            manifest.write(f"{digest}  {path.relative_to(editor)}\n")
+
+
 def generate(root, editor, revision, bundle):
     app = root / "app"
     folder, repo = EDITORS[editor]
@@ -87,6 +109,7 @@ def generate(root, editor, revision, bundle):
         raise ValueError("Expected a pinned source bundle and full runner revision")
     with (app / "notices/linux/sources.tsv").open(encoding="utf-8", newline="") as lock:
         rows = inventory(root, lock)
+    record_assets(root, folder)
     with (app / "installed.tsv").open("w", encoding="utf-8", newline="") as output:
         writer = csv.writer(output, delimiter="\t", lineterminator="\n")
         writer.writerow(("origin", "package", "version", "source", "source_version"))
