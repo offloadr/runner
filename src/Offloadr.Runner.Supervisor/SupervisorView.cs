@@ -55,6 +55,9 @@ public sealed record SupervisorView(
     /// <summary>The engine and exact local image the Status check may use when Ubuntu is absent.</summary>
     internal (ContainerEngineSelection.Selected Engine, string? ImageId)? GpuCheckTarget { get; init; }
 
+    /// <summary>Keep checking the current container's engine until it is released, even while preparing its replacement.</summary>
+    internal bool GpuCheckFollowsContainer { get; init; }
+
     /// <summary>How far the image download is while <see cref="SupervisorState.Pulling"/>; null otherwise.</summary>
     public PullProgress? PullProgress { get; init; }
 

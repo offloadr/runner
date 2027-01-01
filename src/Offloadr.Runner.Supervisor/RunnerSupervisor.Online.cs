@@ -1110,6 +1110,7 @@ public sealed partial class RunnerSupervisor
         {
             State = SupervisorState.Running,
             GpuCheckTarget = (_runningEngine, _runningImageId),
+            GpuCheckFollowsContainer = true,
             GpuAccess = GpuAccessOn(view, _runningEngine),
             Message = launchId is null
                 ? $"{reconnected} An earlier version of the app started it, so it is not stopped by itself: stop the runner to replace it."
@@ -1927,13 +1928,13 @@ public sealed partial class RunnerSupervisor
         }
 
         var found = Get(step.Checked);
-        if (found.Check is { } check)
+        if (found.Check is { } check && (!_ownsContainer || SameEngine(_containerEngine, request.Engine)))
         {
-            // A preflight on another engine must not redirect Status away from a running container.
+            // A different engine's preflight changes the offer, never the running container's Status.
             Update(view => view with
             {
                 GpuAccess = check,
-                GpuCheckTarget = _ownsContainer ? view.GpuCheckTarget : (engine, found.ProvedRunnerImageId),
+                GpuCheckTarget = (request.Engine, found.ProvedRunnerImageId ?? request.RunningImageId),
             });
         }
 

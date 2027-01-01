@@ -425,7 +425,7 @@ public sealed partial class RunnerSupervisor : BackgroundService
         // A running container owns its engine. During a launch, keep the last local check available
         // until the launch moves to a different engine or publishes the new container's image.
         return view.GpuCheckTarget is { } target &&
-               (view.State == SupervisorState.Running || (view.IsActive && SameEngine(target.Engine, selected)))
+               (view.GpuCheckFollowsContainer || (view.IsActive && SameEngine(target.Engine, selected)))
             ? target
             : (selected, null);
     }

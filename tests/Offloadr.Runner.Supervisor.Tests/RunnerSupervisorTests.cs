@@ -6605,6 +6605,34 @@ public class RunnerSupervisorTests
         });
     }
 
+    [TestCase("nvidia-container-cli: requirement error: unsatisfied condition: cuda>=13.0", true)]
+    [TestCase("NVIDIA driver lost after sleep", false)]
+    public async Task AnAdoptedContainer_TriesAnotherLocalImageOnlyForAnImageSpecificFailure(string failure, bool canOffer)
+    {
+        _settings = new FakeSettingsStore(new RunnerSettings { RunnerKey = Key, AutoStart = true });
+        AddLaunchedContainer(Guid.NewGuid().ToString());
+        _engine.AddImage(ComfyUi);
+        _engine.AddImage(ForgeNeo);
+        _engine.ImageIds[ForgeNeo] = "sha256:forge";
+        _engine.GpuCheckOf = image => image == "sha256:local" ? new GpuAccessCheck(false, failure) : null;
+
+        var supervisor = await StartSupervisorAsync(retryBackoff: TimeSpan.FromMinutes(1));
+        await WaitUntilAsync(() => supervisor.View.IsReady || OffersNothing(), "the offer after adoption");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(supervisor.View.IsReady, Is.EqualTo(canOffer));
+            Assert.That(_engine.GpuCheckImages, Is.EqualTo(canOffer ? new[] { "sha256:local", "sha256:forge" } : new[] { "sha256:local" }));
+            Assert.That(_engine.Pulls, Is.Empty);
+        });
+
+        if (canOffer)
+        {
+            Assert.That((await supervisor.CheckGpuAccessAsync()).Succeeded, Is.True);
+            Assert.That(_engine.GpuCheckImages.Last(), Is.EqualTo("sha256:forge"));
+        }
+    }
+
     [Test]
     public async Task StoppingAnAdoptedContainer_WithNoLauncher_RegistersNothing()
     {
@@ -6837,6 +6865,26 @@ public class RunnerSupervisorTests
         }
     }
 
+    [Test]
+    public async Task AFailedPreflightOnAnotherEngine_DoesNotChangeTheRunningContainersGpuStatus()
+    {
+        _settings = new FakeSettingsStore(new RunnerSettings { RunnerKey = Key, ContainerEngineExecutable = "docker-a" });
+        _engine.StatusJson = Status(activeSessionId: "session-1");
+        var supervisor = await StartSupervisorAsync();
+        await MakeAvailableAsync();
+        await LaunchAsync();
+        await WaitUntilAsync(() => supervisor.View.HasActiveSession, "the session on A");
+        var passing = supervisor.View.GpuAccess;
+        Assert.That(passing?.Succeeded, Is.True);
+
+        _engine.GpuCheckOf = _ => _selection.Executable == "docker-b" ? new GpuAccessCheck(false, "GPU lost on B") : null;
+        await _settings.SaveAsync(_settings.Current with { ContainerEngineExecutable = "docker-b" });
+        await WaitUntilAsync(() => supervisor.View.Message.Contains("GPU lost on B", StringComparison.Ordinal), "the failed check on B");
+
+        Assert.That(supervisor.View.GpuAccess, Is.SameAs(passing));
+        Assert.That(_engine.ExistsOn("docker-a", Name), Is.True);
+    }
+
     [TestCase(true)]
     [TestCase(false)]
     public async Task AReplacementOnTheNewlyCheckedEngine_ReleasesTheContainerOnTheOldOne(bool ubuntuCached)
@@ -6877,14 +6925,17 @@ public class RunnerSupervisorTests
             _engine.GpuCheckOf = _ => _selection.Executable == "docker-a" ? new GpuAccessCheck(false, "GPU lost on A") : null;
             await supervisor.CheckGpuAccessAsync();
             Assert.That(supervisor.View.GpuAccess?.Succeeded, Is.False);
+            GpuAccessCheck? duringPull = null;
+            string? imageDuringPull = null;
             if (!ubuntuCached)
             {
-                // A wake during the pull must also check B without downloading Ubuntu beside A.
-                _engine.OnPull = _ =>
+                // While B pulls its editor, Status still checks A. A wake must recheck B locally.
+                _engine.OnPull = async token =>
                 {
                     _engine.OnPull = null;
+                    duringPull = await supervisor.CheckGpuAccessAsync(token);
+                    imageDuringPull = _engine.GpuCheckImages.Last();
                     supervisor.NotifyResumed();
-                    return Task.CompletedTask;
                 };
             }
 
@@ -6899,6 +6950,11 @@ public class RunnerSupervisorTests
                 await WaitUntilAsync(() => _link.OutcomeOf(launch.LaunchId) is not null && supervisor.View.State == SupervisorState.Running, "the replacement on B");
                 Assert.That(supervisor.View.GpuAccess?.Succeeded, Is.True);
                 Assert.That(_engine.Pulls, Is.EqualTo(new[] { ForgeNeo }));
+                if (!ubuntuCached)
+                {
+                    Assert.That(duringPull?.Output, Is.EqualTo("GPU lost on A"));
+                    Assert.That(imageDuringPull, Is.EqualTo("sha256:local"));
+                }
             }
             finally
             {

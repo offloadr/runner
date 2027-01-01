@@ -1216,7 +1216,7 @@ public sealed partial class RunnerSupervisor
 
         // Its status describes it alone: a release of the next container never names its executor.
         _offeredAgainNote = null;
-        Update(view => view with { RunnerStatus = null });
+        Update(view => view with { RunnerStatus = null, GpuCheckFollowsContainer = false });
     }
 
     private void ResetStatusTracking()

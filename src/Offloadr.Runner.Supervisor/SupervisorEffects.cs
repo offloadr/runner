@@ -950,15 +950,32 @@ internal sealed class SupervisorEffects(
             onChecking();
         }
 
-        return await CheckGpuAndInventoryAsync(request, image, cancellationToken).ConfigureAwait(false);
+        var result = await CheckGpuAndInventoryAsync(request, image, cancellationToken).ConfigureAwait(false);
+        if (image != GpuCheckImage && CanTryAnotherImage(result))
+        {
+            // The adopted image may require a newer driver than another editor on this engine.
+            using var inUse = await imageGate.EnterUseAsync(cancellationToken).ConfigureAwait(false);
+            return await CheckCachedRunnerAsync(request, cancellationToken, image).ConfigureAwait(false) ?? result;
+        }
+
+        return result;
     }
+
+    private static bool CanTryAnotherImage(GpuChecked result)
+        => result.Kind == FaultKind.GpuUnavailable && result.Check is { Succeeded: false, Inconclusive: false } check &&
+           EngineFailureClassifier.ConcernsOneImage(check.Output);
 
     // A session on another engine or a registry outage can prevent downloading Ubuntu.
     // Only try local images from this runner's catalog, by ID. Never pull an editor to check the GPU.
-    private async Task<GpuChecked?> CheckCachedRunnerAsync(GpuCheckRequest request, CancellationToken cancellationToken)
+    private async Task<GpuChecked?> CheckCachedRunnerAsync(GpuCheckRequest request, CancellationToken cancellationToken, string? alreadyTried = null)
     {
         GpuChecked? result = null;
         var tried = new HashSet<string>(StringComparer.Ordinal);
+        if (alreadyTried is not null)
+        {
+            tried.Add(alreadyTried);
+        }
+
         foreach (var template in request.Templates)
         {
             if (await engine.InspectImageAsync(template.Image, cancellationToken).ConfigureAwait(false) is not { Id.Length: > 0 } cached ||
@@ -969,7 +986,7 @@ internal sealed class SupervisorEffects(
 
             log("supervisor: Ubuntu is unavailable. Checking GPU access with a cached runner image.");
             result = await CheckGpuAndInventoryAsync(request, cached.Id, cancellationToken).ConfigureAwait(false);
-            if (result.Check is not { Succeeded: false, Inconclusive: false } check || !EngineFailureClassifier.ConcernsOneImage(check.Output))
+            if (!CanTryAnotherImage(result))
             {
                 break;
             }
