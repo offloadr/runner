@@ -19,10 +19,11 @@ Identical texts shared by multiple packages are included once. The links below i
 - [velopack-LICENSE.txt](velopack-LICENSE.txt) from <https://raw.githubusercontent.com/velopack/velopack/92d6a1c91716729d449034df5c50307dcce39493/LICENSE>
 - [Win2D-LICENSE.txt](Win2D-LICENSE.txt) from <https://github.com/microsoft/Win2D/blob/0fd4f810be5bf0cb9c981432a6f4ab3954fda08f/LICENSE.txt>
 
-## Component terms
+## Licenses
 
-[Component terms](Component-terms.txt) contains the conditions for the proprietary
-Microsoft components. The appendix reproduces the distinct license texts in
+[Licenses](Component-terms.txt) opens with the NVIDIA Deep Learning Container
+License for the separate GPU container. The Windows app section follows
+with the conditions for proprietary Microsoft components and the license texts in
 the Windows App SDK, Widgets and ML packages, including the text shared by
 Foundation, AI, InteractiveExperiences and WinUI. Win2D's upstream MIT notice
 is included separately. The application does not grant a license to develop
