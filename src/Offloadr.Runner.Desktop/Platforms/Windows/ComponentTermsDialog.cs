@@ -23,13 +23,13 @@ internal static class ComponentTermsDialog
         }
         catch (InvalidDataException)
         {
-            MessageBox(IntPtr.Zero, "The component terms are invalid or changed during review. " +
-                "Restart the app to review the installed terms.", "Offloadr Runner", 0x30);
+            MessageBox(IntPtr.Zero, "The license file is invalid or changed during review. " +
+                "Restart the app to review the installed licenses.", "Offloadr Runner", 0x30);
             return false;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            MessageBox(IntPtr.Zero, "Could not display the component terms or save your choice. " +
+            MessageBox(IntPtr.Zero, "Could not display the licenses or save your choice. " +
                 "Check the installation and your data folder, then try again.", "Offloadr Runner", 0x10);
             return false;
         }
@@ -78,7 +78,7 @@ internal static class ComponentTermsDialog
 
         nint result = DialogBoxIndirectParam(0, Template(), 0, OnMessage, 0);
         if (result != IdOk && result != IdCancel)
-            throw new IOException("Windows could not display the full component terms.");
+            throw new IOException("Windows could not display the full license text.");
         return result == IdOk;
     }
 
@@ -120,7 +120,7 @@ internal static class ComponentTermsDialog
         writer.Write((ushort)3); // Controls
         Bounds(0, 0, width, height);
         writer.Write(0); // No menu, default dialog class
-        Text("Offloadr Runner — Component terms");
+        Text("Offloadr Runner Licenses");
         writer.Write((ushort)9);
         Text("Segoe UI");
 
