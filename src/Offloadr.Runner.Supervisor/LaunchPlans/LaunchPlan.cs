@@ -28,12 +28,8 @@ public sealed record LaunchPlan(
     LaunchPlanSource Source,
     string? Notice = null)
 {
-    /// <summary>
-    /// The template to run: the control plane's selection, then the person's choice in settings,
-    /// then the first template.
-    /// </summary>
-    public LaunchTemplate? Choose(RunnerSettings settings)
-        => Find(SelectedEditorTemplate) ?? Find(settings.SelectedEditorTemplate) ?? Templates.FirstOrDefault();
+    /// <summary>The editor selected in Offloadr, if it is in this catalog.</summary>
+    public LaunchTemplate? Selected => Find(SelectedEditorTemplate);
 
     public LaunchTemplate? Find(string? editorTemplate)
         => string.IsNullOrWhiteSpace(editorTemplate)

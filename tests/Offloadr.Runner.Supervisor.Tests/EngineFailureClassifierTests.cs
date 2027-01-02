@@ -26,6 +26,7 @@ public class EngineFailureClassifierTests
     [TestCase(EngineOperation.Pull, "Error response from daemon: Get \"https://ghcr.io/v2/\": dial tcp: lookup ghcr.io: no such host", FaultKind.RegistryUnreachable)]
     [TestCase(EngineOperation.Pull, "Error response from daemon: Get \"https://ghcr.io/v2/\": net/http: request canceled while waiting for connection (Client.Timeout exceeded while awaiting headers)", FaultKind.RegistryUnreachable)]
     [TestCase(EngineOperation.Pull, "Error response from daemon: Get \"https://ghcr.io/v2/\": net/http: TLS handshake timeout", FaultKind.RegistryUnreachable)]
+    [TestCase(EngineOperation.Pull, "Error response from daemon: unexpected status from HEAD request: 504 Gateway Timeout", FaultKind.RegistryUnreachable)]
     [TestCase(EngineOperation.Pull, "Error response from daemon: toomanyrequests: retry-after: 1.2ms, allowed: 44000/minute", FaultKind.RegistryUnreachable)]
     [TestCase(EngineOperation.Pull, "Error: initializing source docker://ghcr.io/offloadr/runner-comfyui:latest: pinging container registry ghcr.io: Get \"https://ghcr.io/v2/\": dial tcp 140.82.121.34:443: i/o timeout", FaultKind.RegistryUnreachable)]
     [TestCase(EngineOperation.Pull, "Error response from daemon: Get \"https://ghcr.io/v2/\": dial tcp 140.82.121.34:443: connect: permission denied", FaultKind.RegistryUnreachable)]

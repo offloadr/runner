@@ -413,11 +413,32 @@ public sealed partial class RunnerSupervisor : BackgroundService
     /// <summary>Runs <c>nvidia-smi</c> in a throwaway container to prove Docker can reach the GPU.</summary>
     public async Task<GpuAccessCheck> CheckGpuAccessAsync(CancellationToken cancellationToken = default)
     {
-        var image = View.ActiveTemplate?.Image ?? (View.Plan ?? BuiltInLaunchPlanCatalog.Plan()).Choose(_settings.Current)?.Image;
-        var result = await _fx.CheckGpuAccessForViewAsync(image, cancellationToken).ConfigureAwait(false);
-        Update(view => view with { GpuAccess = result });
+        var target = StatusGpuTarget(View);
+        var result = await _fx.CheckGpuAccessForViewAsync(target.ImageId, target.Engine, cancellationToken).ConfigureAwait(false);
+        ShowGpuAccess(target, result);
         return result;
     }
+
+    private (ContainerEngineSelection.Selected Engine, string? ImageId) StatusGpuTarget(SupervisorView view)
+    {
+        var selected = _engineSelection.Current;
+        // A running container owns its engine. After release or Stop, the last local image
+        // can still be checked as long as it belongs to the selected engine and context.
+        return view.GpuCheckTarget is { } target && (view.GpuCheckFollowsContainer || SameEngine(target.Engine, selected))
+            ? target
+            : (selected, null);
+    }
+
+    // A check can finish after a replacement is already running on another engine. Compare inside
+    // Update so a concurrent publication also rechecks the target before replacing the result.
+    private void ShowGpuAccess((ContainerEngineSelection.Selected Engine, string? ImageId) target, GpuAccessCheck result)
+        => Update(view =>
+        {
+            var current = StatusGpuTarget(view);
+            return SameEngine(current.Engine, target.Engine) && current.ImageId == target.ImageId
+                ? view with { GpuAccess = result, GpuCheckTarget = target }
+                : view;
+        });
 
     /// <summary>
     /// Waits for shutdown to finish its own budget, whatever the host's shutdown timeout (30 seconds by

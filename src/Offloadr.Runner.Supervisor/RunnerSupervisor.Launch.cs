@@ -980,7 +980,7 @@ public sealed partial class RunnerSupervisor
             keep(step);
         }
 
-        if (StepGpuCheck(step, _settings.Current, flight.Engine!, mayDownload: true) is not { } gpu)
+        if (StepGpuCheck(step, _settings.Current, flight.Engine!, mayDownload: !_ownsContainer, launchImageId: flight.Image?.Id) is not { } gpu)
         {
             return false;
         }
@@ -1002,7 +1002,7 @@ public sealed partial class RunnerSupervisor
     private static string ExactImage(Flight flight)
         => flight.Image is { } image ? ExactImage(flight.Template!.Image, image) : flight.Template!.Image;
 
-    internal static string ExactImage(string reference, ImageInfo image)
+    private static string ExactImage(string reference, ImageInfo image)
         => reference.Contains('@', StringComparison.Ordinal) || image.Id.Length == 0 ? reference : image.Id;
 
     /// <summary>
@@ -1281,7 +1281,13 @@ public sealed partial class RunnerSupervisor
             if (Once(ref flight.PullAnnounced))
             {
                 Report(flight, RunnerLaunchPhase.Downloading);
-                Set(SupervisorState.Pulling, $"Downloading {label} for a session. The first download is large and can take a while.");
+                // Preflight may have downloaded Ubuntu since this launch began.
+                Update(view => view with
+                {
+                    State = SupervisorState.Pulling,
+                    LaunchingEditor = SupervisorView.EditorName(template),
+                    Message = $"Downloading {label} for a session. The first download is large and can take a while.",
+                });
             }
 
             bool Pulling() => ReferenceEquals(_flight, flight) && _main.Job is { } job && job.Key == pullKey;
@@ -2410,6 +2416,9 @@ public sealed partial class RunnerSupervisor
         Update(view => view with
         {
             State = SupervisorState.Running,
+            GpuCheckTarget = (engine, _runningImageId),
+            GpuCheckFollowsContainer = true,
+            GpuAccess = GpuAccessOn(view, engine),
             Message = retired ? $"Releasing the {label} container Offloadr no longer needs…" : $"Running {label} for a session.",
             RunnerStatus = null,
         });

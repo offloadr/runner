@@ -1,7 +1,6 @@
 using Offloadr.Runner.Supervisor.Containers;
 using Offloadr.Runner.Supervisor.Hosting;
 using Offloadr.Runner.Supervisor.LaunchPlans;
-using Offloadr.Runner.Supervisor.Settings;
 
 namespace Offloadr.Runner.Supervisor.Tests;
 
@@ -12,6 +11,12 @@ public class RunnerImagesTests
     private const string ComfyRepository = "ghcr.io/offloadr/runner-comfyui";
 
     private static readonly LaunchTemplate Comfy = BuiltInLaunchPlanCatalog.Templates.Single(template => template.Image == ComfyLatest);
+
+    private static LaunchPlan ForgeSelected => BuiltInLaunchPlanCatalog.Plan() with
+    {
+        Source = LaunchPlanSource.ControlPlane,
+        SelectedEditorTemplate = "forge-neo:neo",
+    };
 
     private static StoredImage Running => new("sha256:aaa", [ComfyLatest], [ComfyRepository + "@sha256:da"], 12_000_000_000);
 
@@ -32,7 +37,7 @@ public class RunnerImagesTests
     [Test]
     public void Classify_ListsOnlyRunnerImages_WhatEachIsFor_RunningFirst()
     {
-        var images = RunnerImages.Classify([SomeoneElses, Older, Forge, Running], RunningView, new RunnerSettings());
+        var images = RunnerImages.Classify([SomeoneElses, Older, Forge, Running], RunningView);
 
         Assert.That(images.Select(image => (image.Id, image.Use, image.Name, image.CanRemove)), Is.EqualTo(new[]
         {
@@ -43,11 +48,20 @@ public class RunnerImagesTests
     }
 
     [Test]
+    public void Classify_WithNoSelection_DoesNotReserveTheFirstEditorOrManageUbuntu()
+    {
+        var ubuntu = new StoredImage("sha256:ubuntu", [], [SupervisorEffects.GpuCheckImage], 80_000_000);
+        var images = RunnerImages.Classify([Running, ubuntu], SupervisorView.Initial(DateTimeOffset.UtcNow));
+
+        Assert.That(images.Single().CanRemove, Is.True);
+    }
+
+    [Test]
     public void Classify_KeepsTheChosenEditorsImage_WhileTheRunnerIsStopped()
     {
-        var stopped = SupervisorView.Initial(DateTimeOffset.UtcNow) with { Image = RunningView.Image };
+        var stopped = SupervisorView.Initial(DateTimeOffset.UtcNow) with { Image = RunningView.Image, Plan = ForgeSelected };
 
-        var images = RunnerImages.Classify([Running, Forge], stopped, new RunnerSettings { SelectedEditorTemplate = "forge-neo:neo" });
+        var images = RunnerImages.Classify([Running, Forge], stopped);
 
         Assert.That(images.Select(image => (image.Id, image.Use)), Is.EqualTo(new[]
         {
@@ -65,7 +79,7 @@ public class RunnerImagesTests
             Plan = new LaunchPlan([pinned], "comfyui-pinned", TimeSpan.FromMinutes(5), LaunchPlanSource.ControlPlane),
         };
 
-        var images = RunnerImages.Classify([Older], view, new RunnerSettings());
+        var images = RunnerImages.Classify([Older], view);
 
         Assert.That(images.Single().Use, Is.EqualTo(RunnerImageUse.Chosen));
     }
@@ -80,11 +94,11 @@ public class RunnerImagesTests
             Plan = new LaunchPlan([pinned], "comfyui-pinned", TimeSpan.FromMinutes(5), LaunchPlanSource.ControlPlane),
         };
         var engine = new ImageStore(Older);
-        var images = new RunnerImages(() => view, engine, new FakeSettingsStore(new RunnerSettings()));
+        var images = new RunnerImages(() => view, engine);
 
         await Assert.MultipleAsync(async () =>
         {
-            Assert.That(RunnerImages.Classify([Older], view, new RunnerSettings()).Single().Use, Is.EqualTo(RunnerImageUse.Chosen));
+            Assert.That(RunnerImages.Classify([Older], view).Single().Use, Is.EqualTo(RunnerImageUse.Chosen));
             Assert.That(await images.RemoveAsync("sha256:ccc"), Is.EqualTo(ImageRemoval.NotAllowed));
             Assert.That(engine.Removals, Is.Empty);
         });
@@ -100,11 +114,11 @@ public class RunnerImagesTests
             Plan = new LaunchPlan([tagless], "comfyui-default", TimeSpan.FromMinutes(5), LaunchPlanSource.ControlPlane),
         };
         var engine = new ImageStore(Running);
-        var images = new RunnerImages(() => view, engine, new FakeSettingsStore(new RunnerSettings()));
+        var images = new RunnerImages(() => view, engine);
 
         await Assert.MultipleAsync(async () =>
         {
-            Assert.That(RunnerImages.Classify([Running], view, new RunnerSettings()).Single().Use, Is.EqualTo(RunnerImageUse.Chosen));
+            Assert.That(RunnerImages.Classify([Running], view).Single().Use, Is.EqualTo(RunnerImageUse.Chosen));
             Assert.That(await images.RemoveAsync("sha256:aaa"), Is.EqualTo(ImageRemoval.NotAllowed));
             Assert.That(engine.Removals, Is.Empty);
         });
@@ -115,7 +129,7 @@ public class RunnerImagesTests
     {
         var tagged = Forge with { RepoTags = [ForgeNeo, "my-forge:keep"] };
 
-        var image = RunnerImages.Classify([tagged], RunningView, new RunnerSettings()).Single();
+        var image = RunnerImages.Classify([tagged], RunningView).Single();
 
         Assert.Multiple(() =>
         {
@@ -136,7 +150,7 @@ public class RunnerImagesTests
     public async Task Remove_TakesTheRunnerTagsOff_AndTheEngineDropsTheImage()
     {
         var engine = new ImageStore(Running, Forge);
-        var images = new RunnerImages(() => RunningView, engine, new FakeSettingsStore(new RunnerSettings()));
+        var images = new RunnerImages(() => RunningView, engine);
 
         var result = await images.RemoveAsync("sha256:bbb");
 
@@ -152,7 +166,7 @@ public class RunnerImagesTests
     public async Task Remove_AnOlderVersion_GoesByItsDigest()
     {
         var engine = new ImageStore(Running, Older);
-        var images = new RunnerImages(() => RunningView, engine, new FakeSettingsStore(new RunnerSettings()));
+        var images = new RunnerImages(() => RunningView, engine);
 
         await Assert.MultipleAsync(async () =>
         {
@@ -166,7 +180,7 @@ public class RunnerImagesTests
     {
         // The containerd image store keeps the image under its digest once its last tag is gone.
         var engine = new ImageStore(Running, Forge) { LastTagKeepsDigests = true };
-        var images = new RunnerImages(() => RunningView, engine, new FakeSettingsStore(new RunnerSettings()));
+        var images = new RunnerImages(() => RunningView, engine);
 
         await Assert.MultipleAsync(async () =>
         {
@@ -179,7 +193,7 @@ public class RunnerImagesTests
     public async Task Remove_LeavesAnImageSomeoneTaggedThemselves()
     {
         var engine = new ImageStore(Running, Forge with { RepoTags = [ForgeNeo, "my-forge:keep"] }) { LastTagKeepsDigests = true };
-        var images = new RunnerImages(() => RunningView, engine, new FakeSettingsStore(new RunnerSettings()));
+        var images = new RunnerImages(() => RunningView, engine);
 
         await Assert.MultipleAsync(async () =>
         {
@@ -198,7 +212,7 @@ public class RunnerImagesTests
             store.AfterList = null;
             store.Retag(ForgeNeo, "sha256:new");
         };
-        var images = new RunnerImages(() => RunningView, engine, new FakeSettingsStore(new RunnerSettings()));
+        var images = new RunnerImages(() => RunningView, engine);
 
         var result = await images.RemoveAsync("sha256:bbb");
 
@@ -216,7 +230,6 @@ public class RunnerImagesTests
     {
         // The editor is switched to this image while the removal waits for Docker; the launch of it waits
         // for the removal, so the removal must leave the image.
-        var settings = new FakeSettingsStore(new RunnerSettings());
         var stopped = SupervisorView.Initial(DateTimeOffset.UtcNow);
         var engine = new ImageStore(Running, Forge);
         engine.BeforeInspect = reference =>
@@ -224,10 +237,10 @@ public class RunnerImagesTests
             if (reference == ForgeNeo)
             {
                 engine.BeforeInspect = null;
-                settings.SaveAsync(new RunnerSettings { SelectedEditorTemplate = "forge-neo:neo" }).GetAwaiter().GetResult();
+                stopped = stopped with { Plan = ForgeSelected };
             }
         };
-        var images = new RunnerImages(() => stopped, engine, settings);
+        var images = new RunnerImages(() => stopped, engine);
 
         var result = await images.RemoveAsync("sha256:bbb");
 
@@ -245,7 +258,7 @@ public class RunnerImagesTests
         var view = SupervisorView.Initial(DateTimeOffset.UtcNow);
         var engine = new ImageStore(Running, Forge);
         engine.BeforeInspect = _ => view = view with { State = SupervisorState.Checking };
-        var images = new RunnerImages(() => view, engine, new FakeSettingsStore(new RunnerSettings()));
+        var images = new RunnerImages(() => view, engine);
 
         await Assert.MultipleAsync(async () =>
         {
@@ -260,7 +273,7 @@ public class RunnerImagesTests
         // A pull of a newer image runs in the background while the runner runs, and can move a tag.
         var gate = new RunnerImageGate();
         var engine = new ImageStore(Running, Forge);
-        var images = new RunnerImages(() => RunningView, engine, new FakeSettingsStore(new RunnerSettings()), gate);
+        var images = new RunnerImages(() => RunningView, engine, gate);
         var pull = await gate.EnterUseAsync(CancellationToken.None);
 
         var whilePulling = await images.RemoveAsync("sha256:bbb");
@@ -290,7 +303,7 @@ public class RunnerImagesTests
                 startedDuringRemoval ??= pull.IsCompleted;
             },
         };
-        var images = new RunnerImages(() => RunningView, engine, new FakeSettingsStore(new RunnerSettings()), gate);
+        var images = new RunnerImages(() => RunningView, engine, gate);
 
         Assert.That(await images.RemoveAsync("sha256:bbb"), Is.EqualTo(ImageRemoval.Removed));
         Assert.That(startedDuringRemoval, Is.False, "Not while the removal is under way.");
@@ -303,7 +316,7 @@ public class RunnerImagesTests
     public async Task Remove_ReportsAnImageTheEngineKept()
     {
         var engine = new ImageStore(Running, Forge) { KeepEverything = true };
-        var images = new RunnerImages(() => RunningView, engine, new FakeSettingsStore(new RunnerSettings()));
+        var images = new RunnerImages(() => RunningView, engine);
 
         Assert.That(await images.RemoveAsync("sha256:bbb"), Is.EqualTo(ImageRemoval.Kept));
     }
@@ -312,11 +325,12 @@ public class RunnerImagesTests
     public async Task Remove_NeverTouchesTheRunningOrChosenImage()
     {
         var engine = new ImageStore(Running, Forge);
-        var images = new RunnerImages(() => RunningView, engine, new FakeSettingsStore(new RunnerSettings { SelectedEditorTemplate = "forge-neo:neo" }));
+        var images = new RunnerImages(() => RunningView with { Plan = ForgeSelected }, engine);
 
         await Assert.MultipleAsync(async () =>
         {
             Assert.That(await images.RemoveAsync("sha256:aaa"), Is.EqualTo(ImageRemoval.NotAllowed));
+            Assert.That(await images.RemoveAsync("sha256:bbb"), Is.EqualTo(ImageRemoval.NotAllowed));
             Assert.That(engine.Removals, Is.Empty);
         });
     }
@@ -324,13 +338,12 @@ public class RunnerImagesTests
     [Test]
     public async Task Remove_LooksAgain_SoAnEditorChosenSinceThePageWasDrawnKeepsItsImage()
     {
-        var settings = new FakeSettingsStore(new RunnerSettings());
         var stopped = SupervisorView.Initial(DateTimeOffset.UtcNow);
         var engine = new ImageStore(Running, Forge);
-        var images = new RunnerImages(() => stopped, engine, settings);
+        var images = new RunnerImages(() => stopped, engine);
         Assert.That((await images.ListAsync()).Single(image => image.Id == "sha256:bbb").CanRemove, Is.True);
 
-        await settings.SaveAsync(new RunnerSettings { SelectedEditorTemplate = "forge-neo:neo" });
+        stopped = stopped with { Plan = ForgeSelected };
 
         await Assert.MultipleAsync(async () =>
         {
@@ -346,7 +359,7 @@ public class RunnerImagesTests
     public async Task Remove_WaitsWhileTheRunnerIsBusy(SupervisorState state)
     {
         var engine = new ImageStore(Running, Forge);
-        var images = new RunnerImages(() => RunningView with { State = state }, engine, new FakeSettingsStore(new RunnerSettings()));
+        var images = new RunnerImages(() => RunningView with { State = state }, engine);
 
         await Assert.MultipleAsync(async () =>
         {
@@ -359,7 +372,7 @@ public class RunnerImagesTests
     public async Task Remove_OfAnImageAlreadyGone_IsDone()
     {
         var engine = new ImageStore(Running);
-        var images = new RunnerImages(() => RunningView, engine, new FakeSettingsStore(new RunnerSettings()));
+        var images = new RunnerImages(() => RunningView, engine);
 
         Assert.That(await images.RemoveAsync("sha256:bbb"), Is.EqualTo(ImageRemoval.Removed));
     }

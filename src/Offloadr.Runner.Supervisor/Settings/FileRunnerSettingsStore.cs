@@ -56,7 +56,6 @@ public sealed class FileRunnerSettingsStore : IRunnerSettingsStore
             LocalModelsDirectory = normalized.LocalModelsDirectory,
             DownloadModels = normalized.DownloadModels,
             ContainerEngineExecutable = normalized.ContainerEngineExecutable,
-            SelectedEditorTemplate = normalized.SelectedEditorTemplate,
             WarmMinutes = normalized.WarmMinutes,
             AutoStart = normalized.AutoStart,
             KeepAwakeDuringSessions = normalized.KeepAwakeDuringSessions,
@@ -125,7 +124,6 @@ public sealed class FileRunnerSettingsStore : IRunnerSettingsStore
             LocalModelsDirectory = document.LocalModelsDirectory,
             DownloadModels = document.DownloadModels,
             ContainerEngineExecutable = document.ContainerEngineExecutable,
-            SelectedEditorTemplate = document.SelectedEditorTemplate,
             WarmMinutes = document.WarmMinutes,
             AutoStart = document.AutoStart,
             KeepAwakeDuringSessions = document.KeepAwakeDuringSessions,
@@ -143,7 +141,6 @@ public sealed class FileRunnerSettingsStore : IRunnerSettingsStore
         RunnerKey = Blank(settings.RunnerKey),
         LocalModelsDirectory = Blank(settings.LocalModelsDirectory),
         ContainerEngineExecutable = Blank(settings.ContainerEngineExecutable),
-        SelectedEditorTemplate = Blank(settings.SelectedEditorTemplate),
         ComfyUiArguments = Blank(settings.ComfyUiArguments),
         ForgeNeoArguments = Blank(settings.ForgeNeoArguments),
         GpuUuid = Blank(settings.GpuUuid),
@@ -162,8 +159,6 @@ public sealed class FileRunnerSettingsStore : IRunnerSettingsStore
         public bool DownloadModels { get; set; }
 
         public string? ContainerEngineExecutable { get; set; }
-
-        public string? SelectedEditorTemplate { get; set; }
 
         // Settings saved before the option existed keep the default.
         public int WarmMinutes { get; set; } = RunnerSettings.DefaultWarmMinutes;

@@ -13,6 +13,7 @@ public class RunnerSupervisorTests
 {
     private const string Key = "runner-key-0123456789abcdefghijklmnopqrstuvwxyz";
     private const string Name = "offloadr-runner";
+    private const string Ubuntu = SupervisorEffects.GpuCheckImage;
     private const string ComfyUi = "ghcr.io/offloadr/runner-comfyui:latest";
     private const string ForgeNeo = "ghcr.io/offloadr/runner-forge-neo:neo";
     private static readonly TimeSpan WaitLimit = TimeSpan.FromSeconds(10);
@@ -31,6 +32,7 @@ public class RunnerSupervisorTests
         // Settings name the executable in these tests; nothing is discovered on this machine.
         _selection = new ContainerEngineSelection(configured => configured is null ? null : new LocatedEngine(configured, ContainerEngineKind.Docker));
         _engine = new FakeContainerEngine { Executable = () => _selection.Executable };
+        _engine.ImageIds[Ubuntu] = "sha256:ubuntu";
         _plans = new FakeLaunchPlanProvider();
         _settings = new FakeSettingsStore(new RunnerSettings { RunnerKey = Key });
         _link = new FakeLauncherLink();
@@ -64,7 +66,9 @@ public class RunnerSupervisorTests
             Assert.That(_link.Running, Is.True);
             Assert.That(_link.Runs.Single().RunnerKey, Is.EqualTo(Key));
             Assert.That(_engine.GpuChecks, Is.EqualTo(1), "Containers must reach the GPU before the computer is offered.");
-            Assert.That(_engine.Pulls, Is.EqualTo(new[] { ComfyUi }), "A first start downloads the image the GPU check runs in.");
+            Assert.That(Ubuntu, Does.Match(@"^docker\.io/library/ubuntu@sha256:[0-9a-f]{64}$"));
+            Assert.That(_engine.Pulls, Is.EqualTo(new[] { Ubuntu }));
+            Assert.That(_engine.GpuCheckImages, Is.EqualTo(new[] { Ubuntu }));
             Assert.That(supervisor.View.Launcher?.Connection, Is.EqualTo(LauncherConnection.Online));
             Assert.That(supervisor.View.StateTitle, Is.EqualTo("Ready for sessions"));
         });
@@ -110,19 +114,68 @@ public class RunnerSupervisorTests
     }
 
     [Test]
-    public async Task Start_WithARunnerImageAlreadyHere_ChecksTheGpuInItAndDownloadsNothing()
+    public async Task Start_WithUbuntuCached_ChecksTheGpuWithoutDownloadingAnything()
     {
-        _engine.ImageIds[ForgeNeo] = "sha256:forge";
-        _engine.AddImage(ForgeNeo);
-        var supervisor = await StartSupervisorAsync();
-
-        supervisor.RequestStart();
-        await WaitForStateAsync(SupervisorState.Available);
+        _engine.AddImage(Ubuntu);
+        await StartSupervisorAsync();
+        await MakeAvailableAsync();
 
         Assert.Multiple(() =>
         {
             Assert.That(_engine.Pulls, Is.Empty);
-            Assert.That(_engine.GpuCheckImages, Is.EqualTo(new[] { "sha256:forge" }));
+            Assert.That(_engine.GpuCheckImages, Is.EqualTo(new[] { Ubuntu }));
+        });
+    }
+
+    [Test]
+    public async Task Start_WithAnEditorSelectedInOffloadr_DownloadsAndChecksThatEditorOnlyOnLaunch()
+    {
+        _plans.Plan = ControlPlanePlan("comfyui-latest");
+        var selected = _plans.Plan.Selected!.Image;
+        _hostGpus.Report = new HostGpuReport([new HostGpu("NVIDIA GeForce RTX 4090", 24564, FakeContainerEngine.GpuUuid)], null);
+        await StartSupervisorAsync();
+        await MakeAvailableAsync();
+        Assert.That(_engine.Pulls, Is.EqualTo(new[] { Ubuntu }));
+
+        await LaunchAsync(image: selected);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_engine.Pulls, Is.EqualTo(new[] { Ubuntu, selected }));
+            Assert.That(_engine.GpuCheckImages, Is.EqualTo(new[] { Ubuntu, selected }));
+            Assert.That(_engine.Runs.Single().Image, Is.EqualTo(selected));
+        });
+    }
+
+    [Test]
+    public async Task ALaunchThatDownloadsUbuntuAfterSleep_NamesTheEditorDuringItsOwnDownload()
+    {
+        var supervisor = await StartSupervisorAsync();
+        await MakeAvailableAsync();
+        _engine.RemoveImageNamed(Ubuntu);
+        _engine.OnProbe = _ =>
+        {
+            _engine.OnProbe = null;
+            supervisor.NotifyResumed();
+            return Task.CompletedTask;
+        };
+        string? title = null;
+        _engine.OnPull = _ =>
+        {
+            if (_engine.Pulls.Last() == ForgeNeo)
+            {
+                title = supervisor.View.StateTitle;
+            }
+
+            return Task.CompletedTask;
+        };
+
+        await LaunchAsync("forge-neo:neo", ForgeNeo);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_engine.Pulls, Is.EqualTo(new[] { Ubuntu, Ubuntu, ForgeNeo }));
+            Assert.That(title, Is.EqualTo("Downloading Forge Neo…"));
         });
     }
 
@@ -440,13 +493,14 @@ public class RunnerSupervisorTests
     public async Task Pulling_TheFirstImage_ShowsHowManyLayersAreDone()
     {
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _engine.PullLines = ["latest: Pulling from offloadr/runner-comfyui", "f18232174bc9: Pulling fs layer", "61ca4f733c80: Pulling fs layer", "f18232174bc9: Download complete"];
+        _engine.PullLines = ["24.04: Pulling from library/ubuntu", "f18232174bc9: Pulling fs layer", "61ca4f733c80: Pulling fs layer", "f18232174bc9: Download complete"];
         _engine.OnPull = _ => release.Task;
         var supervisor = await StartSupervisorAsync();
 
         supervisor.RequestStart();
         await WaitUntilAsync(() => supervisor.View.PullProgress is { Layers: 2, Downloaded: 1 }, "pull progress");
         Assert.That(supervisor.View.State, Is.EqualTo(SupervisorState.Pulling));
+        Assert.That(supervisor.View.Message, Does.Contain("Ubuntu"));
 
         release.SetResult();
         await WaitForStateAsync(SupervisorState.Available);
@@ -870,6 +924,42 @@ public class RunnerSupervisorTests
         {
             Assert.That(_link.OutcomeOf(launch.LaunchId)?.Phase, Is.EqualTo(RunnerLaunchPhase.Failed));
             Assert.That(_engine.Runs, Is.Empty, "Not started on hardware Offloadr did not choose: the listing from before the sleep counts no more.");
+        });
+    }
+
+    [Test]
+    public async Task AWakeBeforeRelease_ChecksThePreparedImageById_WhenTheRunningImageNeedsANewerDriver()
+    {
+        _engine.StatusJson = Status(activeSessionId: "");
+        _engine.ImageIds[ComfyUi] = "sha256:running";
+        _engine.ImageIds[ForgeNeo] = "sha256:prepared";
+        var supervisor = await StartSupervisorAsync();
+        await MakeAvailableAsync();
+        await LaunchAsync();
+
+        _engine.OnContainerGpuList = _ =>
+        {
+            // The replacement is here by ID. An external cleanup removed both names.
+            _engine.OnContainerGpuList = null;
+            _engine.RemoveImageNamed(Ubuntu);
+            _engine.RemoveImageNamed(ForgeNeo);
+            _engine.GpuCheckOf = image => image == "sha256:prepared"
+                ? null
+                : new GpuAccessCheck(false, "nvidia-container-cli: requirement error: unsatisfied condition: cuda>=13.0");
+            supervisor.NotifyResumed();
+            return Task.CompletedTask;
+        };
+
+        string[] checksBeforeRelease = [];
+        _link.BeforeNextRelease = () => checksBeforeRelease = _engine.GpuCheckImages.ToArray();
+        await LaunchAsync("forge-neo:neo", ForgeNeo);
+        Assert.Multiple(() =>
+        {
+            // The replacement must pass before release. Later checks can repeat for the launch.
+            Assert.That(checksBeforeRelease.Take(3), Is.EqualTo(new[] { Ubuntu, "sha256:running", "sha256:prepared" }));
+            Assert.That(_engine.GpuCheckImages.Skip(2), Is.All.EqualTo("sha256:prepared"));
+            Assert.That(_engine.Pulls, Is.EqualTo(new[] { Ubuntu, ComfyUi, ForgeNeo }));
+            Assert.That(_engine.Runs.Last().Image, Is.EqualTo("sha256:prepared"));
         });
     }
 
@@ -1311,6 +1401,8 @@ public class RunnerSupervisorTests
         supervisor.RequestStart();
         await WaitUntilAsync(() => supervisor.View.IsReady && _link.Running, "the offer");
         var asked = _engine.ContainerGpuLists;
+        Assert.That(_engine.ContainerGpuImages.Last(), Is.EqualTo(Ubuntu));
+        _engine.RemoveImageNamed(Ubuntu);
 
         var launch = await LaunchAsync("forge-neo:neo", ForgeNeo);
 
@@ -4171,6 +4263,7 @@ public class RunnerSupervisorTests
     [Test]
     public async Task ALaunch_WhenThePullFailsWithALocalImage_RunsTheLocalCopy()
     {
+        _engine.AddImage(ComfyUi);
         var supervisor = await StartSupervisorAsync();
         await MakeAvailableAsync();
         _engine.PullFails = true;
@@ -4200,7 +4293,7 @@ public class RunnerSupervisorTests
             Assert.That(supervisor.View.LaunchFailure?.Kind, Is.EqualTo(FaultKind.GpuUnavailable));
             Assert.That(_engine.Exists(Name), Is.False, "The failed launch is cleaned up.");
         });
-        await WaitUntilAsync(() => _engine.GpuChecks == 2 && supervisor.View.State == SupervisorState.Available, "the GPU check again before it is offered");
+        await WaitUntilAsync(() => _engine.GpuCheckImages.Count(image => image == Ubuntu) == 2 && supervisor.View.State == SupervisorState.Available, "the GPU check again before it is offered");
         Assert.Multiple(() =>
         {
             Assert.That(_link.Running, Is.True);
@@ -6441,7 +6534,7 @@ public class RunnerSupervisorTests
     [Test]
     public async Task Startup_AdoptsARunningContainerItLaunchedEarlier_AndIsAvailableAgain()
     {
-        _settings = new FakeSettingsStore(new RunnerSettings { RunnerKey = Key, SelectedEditorTemplate = "comfyui-master", AutoStart = true });
+        _settings = new FakeSettingsStore(new RunnerSettings { RunnerKey = Key, AutoStart = true });
         AddLaunchedContainer(Guid.NewGuid().ToString(), "comfyui-master");
 
         var supervisor = await StartSupervisorAsync();
@@ -6518,19 +6611,95 @@ public class RunnerSupervisorTests
     }
 
     [Test]
-    public async Task AnAdoptedContainer_ChecksTheGpuInItsOwnImage_WithoutADownload()
+    public async Task AnAdoptedContainer_ChecksTheGpuInItsOwnContextAndImage_WithoutADownload()
     {
+        _engine.CurrentContext = "desktop-linux";
         _settings = new FakeSettingsStore(new RunnerSettings { RunnerKey = Key, AutoStart = true });
         AddLaunchedContainer(Guid.NewGuid().ToString());
 
-        await StartSupervisorAsync();
+        var supervisor = await StartSupervisorAsync();
 
         await WaitUntilAsync(() => _link.Running, "the launcher");
+        _engine.CurrentContext = "remote-builder";
+        string? checkedContext = null;
+        _engine.GpuCheckOf = _ =>
+        {
+            checkedContext = _selection.Context;
+            return null;
+        };
+
+        // Even a caller scoped to the new default must check the engine that owns the container.
+        using var other = _selection.Use(_selection.Current with { Context = await _engine.CurrentContextAsync(CancellationToken.None) });
+        var manual = await supervisor.CheckGpuAccessAsync();
         Assert.Multiple(() =>
         {
+            Assert.That(manual.Succeeded, Is.True);
+            Assert.That(checkedContext, Is.EqualTo("desktop-linux"));
+            Assert.That(_selection.Context, Is.EqualTo("remote-builder"));
             Assert.That(_engine.Pulls, Is.Empty);
-            Assert.That(_engine.GpuCheckImages.First(), Is.EqualTo("sha256:local"));
+            Assert.That(_engine.GpuCheckImages, Is.All.EqualTo("sha256:local"));
         });
+    }
+
+    [TestCase("docker: Error response from daemon: No such image: ubuntu")]
+    [TestCase("Error: ubuntu: image not known")]
+    public async Task AnAdoptedContainer_UsesItsExactImageWhenUbuntuIsPrunedBetweenInspectAndRun(string missing)
+    {
+        _settings = new FakeSettingsStore(new RunnerSettings { RunnerKey = Key, AutoStart = true });
+        AddLaunchedContainer(Guid.NewGuid().ToString());
+        _engine.AddImage(Ubuntu);
+        _engine.GpuCheckOf = image =>
+        {
+            if (image != Ubuntu)
+            {
+                return null;
+            }
+
+            _engine.RemoveImageNamed(Ubuntu);
+            return new GpuAccessCheck(false, missing);
+        };
+
+        var supervisor = await StartSupervisorAsync(retryBackoff: TimeSpan.FromMinutes(1));
+        await WaitUntilAsync(() => supervisor.View.IsReady || OffersNothing(), "the offer after adoption");
+        Assert.That(supervisor.View.IsReady, Is.True);
+
+        // A separate prune can race the manual check in the same way.
+        _engine.AddImage(Ubuntu);
+        var manual = await supervisor.CheckGpuAccessAsync();
+        Assert.Multiple(() =>
+        {
+            Assert.That(manual.Succeeded, Is.True);
+            Assert.That(_engine.GpuCheckImages, Is.EqualTo(new[] { Ubuntu, "sha256:local", Ubuntu, "sha256:local" }));
+            Assert.That(_engine.Pulls, Is.Empty);
+        });
+    }
+
+    [TestCase("nvidia-container-cli: requirement error: unsatisfied condition: cuda>=13.0", true)]
+    [TestCase("NVIDIA driver lost after sleep", false)]
+    public async Task AnAdoptedContainer_TriesAnotherLocalImageOnlyForAnImageSpecificFailure(string failure, bool canOffer)
+    {
+        _settings = new FakeSettingsStore(new RunnerSettings { RunnerKey = Key, AutoStart = true });
+        AddLaunchedContainer(Guid.NewGuid().ToString());
+        _engine.AddImage(ComfyUi);
+        _engine.AddImage(ForgeNeo);
+        _engine.ImageIds[ForgeNeo] = "sha256:forge";
+        _engine.GpuCheckOf = image => image == "sha256:local" ? new GpuAccessCheck(false, failure) : null;
+
+        var supervisor = await StartSupervisorAsync(retryBackoff: TimeSpan.FromMinutes(1));
+        await WaitUntilAsync(() => supervisor.View.IsReady || OffersNothing(), "the offer after adoption");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(supervisor.View.IsReady, Is.EqualTo(canOffer));
+            Assert.That(_engine.GpuCheckImages, Is.EqualTo(canOffer ? new[] { "sha256:local", "sha256:forge" } : new[] { "sha256:local" }));
+            Assert.That(_engine.Pulls, Is.Empty);
+        });
+
+        if (canOffer)
+        {
+            Assert.That((await supervisor.CheckGpuAccessAsync()).Succeeded, Is.True);
+            Assert.That(_engine.GpuCheckImages.Last(), Is.EqualTo("sha256:forge"));
+        }
     }
 
     [Test]
@@ -6766,7 +6935,65 @@ public class RunnerSupervisorTests
     }
 
     [Test]
-    public async Task AReplacementOnTheNewlyCheckedEngine_ReleasesTheContainerOnTheOldOne()
+    public async Task AManualCheckDuringAnEngineSwitch_DoesNotFollowTheUserBackToTheFirstEngine()
+    {
+        _settings = new FakeSettingsStore(new RunnerSettings { RunnerKey = Key, ContainerEngineExecutable = "docker-a" });
+        var supervisor = await StartSupervisorAsync();
+        await MakeAvailableAsync();
+
+        var probing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _engine.OnProbe = async token =>
+        {
+            if (_selection.Executable == "docker-b")
+            {
+                probing.TrySetResult();
+                await resume.Task.WaitAsync(token);
+            }
+        };
+        try
+        {
+            await _settings.SaveAsync(_settings.Current with { ContainerEngineExecutable = "docker-b" });
+            await probing.Task.WaitAsync(WaitLimit);
+            _engine.GpuCheckOf = _ => _selection.Executable == "docker-b" ? new GpuAccessCheck(false, "GPU lost on B") : null;
+            var manual = await supervisor.CheckGpuAccessAsync();
+            Assert.That(manual.Succeeded, Is.False);
+            Assert.That(supervisor.View.GpuAccess, Is.SameAs(manual));
+            Assert.That(supervisor.View.GpuCheckTarget?.Engine.Executable, Is.EqualTo("docker-b"));
+            await _settings.SaveAsync(_settings.Current with { ContainerEngineExecutable = "docker-a" });
+        }
+        finally
+        {
+            resume.TrySetResult();
+        }
+
+        await WaitUntilAsync(() => supervisor.View.IsReady && _selection.Executable == "docker-a", "the offer on A again");
+        Assert.That(supervisor.View.GpuAccess?.Succeeded, Is.True);
+    }
+
+    [Test]
+    public async Task AFailedPreflightOnAnotherEngine_DoesNotChangeTheRunningContainersGpuStatus()
+    {
+        _settings = new FakeSettingsStore(new RunnerSettings { RunnerKey = Key, ContainerEngineExecutable = "docker-a" });
+        _engine.StatusJson = Status(activeSessionId: "session-1");
+        var supervisor = await StartSupervisorAsync();
+        await MakeAvailableAsync();
+        await LaunchAsync();
+        await WaitUntilAsync(() => supervisor.View.HasActiveSession, "the session on A");
+        var passing = supervisor.View.GpuAccess;
+        Assert.That(passing?.Succeeded, Is.True);
+
+        _engine.GpuCheckOf = _ => _selection.Executable == "docker-b" ? new GpuAccessCheck(false, "GPU lost on B") : null;
+        await _settings.SaveAsync(_settings.Current with { ContainerEngineExecutable = "docker-b" });
+        await WaitUntilAsync(() => supervisor.View.Message.Contains("GPU lost on B", StringComparison.Ordinal), "the failed check on B");
+
+        Assert.That(supervisor.View.GpuAccess, Is.SameAs(passing));
+        Assert.That(_engine.ExistsOn("docker-a", Name), Is.True);
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task AReplacementOnTheNewlyCheckedEngine_ReleasesTheContainerOnTheOldOne(bool ubuntuCached)
     {
         var statePath = Path.Combine(Path.GetTempPath(), "offloadr-engine-" + Guid.NewGuid().ToString("n") + ".json");
         try
@@ -6781,14 +7008,78 @@ public class RunnerSupervisorTests
             AddLaunchedContainer(Guid.NewGuid().ToString());
             await _settings.SaveAsync(_settings.Current with { ContainerEngineExecutable = "docker-b", AutoStart = true });
             _selection = new ContainerEngineSelection(Locate, statePath);
-            _engine.AddImage(ComfyUi);
+            _engine.ImageIds[ForgeNeo] = "sha256:forge";
+            _engine.AddImage(ubuntuCached ? Ubuntu : ForgeNeo);
+            string? checkedOnB = null;
+            _engine.GpuCheckOf = image =>
+            {
+                if (_selection.Executable == "docker-b")
+                {
+                    checkedOnB = image;
+                }
+
+                return null;
+            };
             _engine.StatusJson = Status(activeSessionId: "session-1");
             var supervisor = await StartSupervisorAsync(warmTime: TimeSpan.FromHours(1));
             await WaitUntilAsync(() => supervisor.View.HasActiveSession && supervisor.View.IsReady, "the offer on engine B");
+            Assert.That(checkedOnB, Is.EqualTo(ubuntuCached ? Ubuntu : "sha256:forge"));
+            Assert.That(_engine.Pulls, Is.Empty);
+            Assert.That(_engine.ExistsOn("docker-a", Name), Is.True);
 
-            var launch = _link.Name("forge-neo:neo", ForgeNeo);
+            // A Status failure belongs to A alone, whether it arrives before or after B takes over.
+            _engine.GpuCheckOf = _ => _selection.Executable == "docker-a" ? new GpuAccessCheck(false, "GPU lost on A") : null;
+            await supervisor.CheckGpuAccessAsync();
+            Assert.That(supervisor.View.GpuAccess?.Succeeded, Is.False);
+            GpuAccessCheck? duringPull = null;
+            string? imageDuringPull = null;
+            var woke = false;
+            if (!ubuntuCached)
+            {
+                // While B pulls its editor, Status still checks A. A wake must recheck B locally.
+                _engine.OnPull = async token =>
+                {
+                    _engine.OnPull = null;
+                    duringPull = await supervisor.CheckGpuAccessAsync(token);
+                    imageDuringPull = _engine.GpuCheckImages.Last();
+                    // The pull has finished by the first inventory check. Only the exact ID remains.
+                    _engine.OnContainerGpuList = _ =>
+                    {
+                        _engine.OnContainerGpuList = null;
+                        _engine.RemoveImageNamed(ForgeNeo);
+                        woke = true;
+                        supervisor.NotifyResumed();
+                        return Task.CompletedTask;
+                    };
+                };
+            }
 
-            await WaitUntilAsync(() => _link.OutcomeOf(launch.LaunchId) is not null, "the launch's outcome");
+            var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _engine.OnNextGpuCheck = () => finish.Task;
+            var manual = supervisor.CheckGpuAccessAsync();
+            LaunchRequest launch;
+            try
+            {
+                Assert.That(manual.IsCompleted, Is.False);
+                launch = _link.Name("forge-neo:neo", ForgeNeo);
+                await WaitUntilAsync(() => _link.OutcomeOf(launch.LaunchId) is not null && supervisor.View.State == SupervisorState.Running, "the replacement on B");
+                Assert.That(supervisor.View.GpuAccess?.Succeeded, Is.True);
+                Assert.That(_engine.Pulls, Is.EqualTo(new[] { ForgeNeo }));
+                if (!ubuntuCached)
+                {
+                    Assert.That(duringPull?.Output, Is.EqualTo("GPU lost on A"));
+                    Assert.That(imageDuringPull, Is.EqualTo("sha256:local"));
+                    Assert.That(woke, Is.True);
+                    Assert.That(_engine.GpuCheckImages.Count(image => image == "sha256:forge"), Is.GreaterThanOrEqualTo(2));
+                }
+            }
+            finally
+            {
+                finish.TrySetResult();
+            }
+
+            Assert.That((await manual).Succeeded, Is.False);
+            Assert.That(supervisor.View.GpuAccess?.Succeeded, Is.True);
             Assert.Multiple(() =>
             {
                 Assert.That(_link.OutcomeOf(launch.LaunchId)?.Phase, Is.EqualTo(RunnerLaunchPhase.Started), "Settings did not change: engine B is what was checked.");
@@ -8361,31 +8652,169 @@ public class RunnerSupervisorTests
         });
 
     [Test]
-    public async Task AGpuCheck_TriesTheOtherImages_WhenOneCannotUseTheGpu()
+    public async Task AGpuCheck_IgnoresCachedEditorImages_EvenIfTheirDriverRequirementsDiffer()
     {
-        _hostGpus.Report = new HostGpuReport([new HostGpu("NVIDIA GeForce RTX 4090", 24564, FakeContainerEngine.GpuUuid)], null);
-
-        // Another editor's image is here, and needs a newer driver than there is; the one for the editor in
-        // Settings is not here yet.
         _engine.AddImage(ForgeNeo);
         _engine.ImageIds[ForgeNeo] = "sha256:forge";
         _engine.GpuCheckOf = image => image == "sha256:forge" ? new GpuAccessCheck(false, "nvidia-container-cli: requirement error: unsatisfied condition: cuda>=13.0") : null;
 
+        await StartSupervisorAsync();
+        await MakeAvailableAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_engine.Pulls, Is.EqualTo(new[] { Ubuntu }));
+            Assert.That(_engine.GpuCheckImages, Is.EqualTo(new[] { Ubuntu }));
+        });
+    }
+
+    [TestCase("dial tcp: connection refused")]
+    [TestCase("429 Too Many Requests")]
+    [TestCase("403 Forbidden")]
+    [TestCase("408 Request Timeout")]
+    [TestCase("504 Gateway Timeout")]
+    [TestCase("504 Gateway Time-out")]
+    public async Task AGpuCheck_WhenDockerHubIsUnavailable_UsesTheExactCachedRunnerWithoutPullingIt(string refusal)
+    {
+        _plans.Plan = ControlPlanePlan("comfyui-latest");
+        var cached = _plans.Plan.Templates.Last().Image;
+        _engine.AddImage(cached);
+        _engine.ImageIds[cached] = "sha256:cached";
+        _engine.PullFails = true;
+        _engine.PullFailureOutput = refusal;
+
+        var supervisor = await StartSupervisorAsync();
+        await MakeAvailableAsync();
+        var manual = await supervisor.CheckGpuAccessAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(manual.Succeeded, Is.True);
+            Assert.That(_engine.Pulls, Is.EqualTo(new[] { Ubuntu }));
+            Assert.That(_engine.GpuCheckImages, Is.EqualTo(new[] { "sha256:cached", "sha256:cached" }));
+        });
+
+        supervisor.RequestStop();
+        await WaitForStateAsync(SupervisorState.Stopped);
+        Assert.That((await supervisor.CheckGpuAccessAsync()).Succeeded, Is.True);
+        await MakeAvailableAsync();
+        Assert.That((await supervisor.CheckGpuAccessAsync()).Succeeded, Is.True);
+        Assert.That(_engine.GpuCheckImages, Is.All.EqualTo("sha256:cached"));
+        Assert.That(_engine.Pulls, Is.EqualTo(new[] { Ubuntu }));
+    }
+
+    [Test]
+    public async Task CheckGpuAccess_DuringAnEditorDownload_KeepsTheLocalImageThatPassedWhenDockerHubWasUnavailable()
+    {
+        _engine.AddImage(ComfyUi);
+        _engine.ImageIds[ComfyUi] = "sha256:comfy";
+        _engine.ImageIds[ForgeNeo] = "sha256:forge";
+        _engine.PullFails = true;
+        _engine.PullFailureOutput = "toomanyrequests";
+        var supervisor = await StartSupervisorAsync();
+        await MakeAvailableAsync();
+
+        _engine.PullFails = false;
+        GpuAccessCheck? manual = null;
+        _engine.OnPull = async token => manual = await supervisor.CheckGpuAccessAsync(token);
+        await LaunchAsync("forge-neo:neo", ForgeNeo);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(manual?.Succeeded, Is.True);
+            Assert.That(_engine.Pulls, Is.EqualTo(new[] { Ubuntu, ForgeNeo }));
+            Assert.That(_engine.GpuCheckImages, Is.EqualTo(new[] { "sha256:comfy", "sha256:comfy" }));
+            Assert.That(_engine.ContainerGpuImages.Last(), Is.EqualTo("sha256:forge"));
+        });
+    }
+
+    [Test]
+    public async Task AGpuCheck_WhenDockerHubIsUnavailable_TriesAnotherCachedImageOnlyForAnImageSpecificFailure()
+    {
+        _engine.PullFails = true;
+        _engine.PullFailureOutput = "toomanyrequests";
+        _engine.AddImage(ComfyUi);
+        _engine.AddImage(ForgeNeo);
+        _engine.ImageIds[ComfyUi] = "sha256:comfy";
+        _engine.ImageIds[ForgeNeo] = "sha256:forge";
+        _engine.GpuCheckOf = image => image == "sha256:comfy" ? new GpuAccessCheck(false, "nvidia-container-cli: requirement error: unsatisfied condition: cuda>=13.0") : null;
+
+        await StartSupervisorAsync();
+        await MakeAvailableAsync();
+
+        Assert.That(_engine.Pulls, Is.EqualTo(new[] { Ubuntu }));
+        Assert.That(_engine.GpuCheckImages, Is.EqualTo(new[] { "sha256:comfy", "sha256:forge" }));
+    }
+
+    [Test]
+    public async Task AGpuCheck_WhenDockerHubIsUnavailable_StatusCanRetryTheExactFailedImage()
+    {
+        _engine.PullFails = true;
+        _engine.PullFailureOutput = "429 Too Many Requests";
+        _engine.AddImage(ComfyUi);
+        _engine.ImageIds[ComfyUi] = "sha256:cached";
+        _engine.GpuCheckOf = _ => new GpuAccessCheck(false, "could not select device driver with capabilities: [[gpu]]");
+        var supervisor = await StartSupervisorAsync();
+        supervisor.RequestStart();
+        await WaitForStateAsync(SupervisorState.Faulted);
+        Assert.That(supervisor.View.Fault?.Kind, Is.EqualTo(FaultKind.GpuUnavailable));
+
+        _engine.GpuCheckOf = null;
+        _engine.RemoveImageNamed(ComfyUi);
+        var retry = await supervisor.CheckGpuAccessAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(retry.Succeeded, Is.True);
+            Assert.That(_engine.GpuCheckImages, Is.EqualTo(new[] { "sha256:cached", "sha256:cached" }));
+            Assert.That(_engine.Pulls, Is.EqualTo(new[] { Ubuntu }));
+        });
+    }
+
+    [TestCase("429 Too Many Requests", FaultKind.RegistryUnreachable)]
+    [TestCase("403 Forbidden", FaultKind.ImageUnavailable)]
+    public async Task AGpuCheck_WhenDockerHubIsUnavailable_KeepsThePullErrorIfEveryCachedImageIsIncompatible(string refusal, FaultKind kind)
+    {
+        _engine.PullFails = true;
+        _engine.PullFailureOutput = refusal;
+        _engine.AddImage(ComfyUi);
+        _engine.ImageIds[ComfyUi] = "sha256:cached";
+        _engine.GpuCheckOf = _ => new GpuAccessCheck(false, "nvidia-container-cli: requirement error: unsatisfied condition: cuda>=13.0");
+        var supervisor = await StartSupervisorAsync();
+        supervisor.RequestStart();
+        await WaitForStateAsync(SupervisorState.Faulted);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(supervisor.View.Fault?.Kind, Is.EqualTo(kind));
+            Assert.That(supervisor.View.Fault?.Detail, Does.Contain(refusal));
+            var status = EnvironmentChecks.GpuInContainers(supervisor.View);
+            Assert.That(status.Ok, Is.Null);
+            Assert.That(status.Fix, Is.EqualTo(FaultAction.None));
+            Assert.That(status.Technical, Does.Contain("cuda>=13.0"));
+            Assert.That(_engine.GpuCheckImages, Is.EqualTo(new[] { "sha256:cached" }));
+            Assert.That(_engine.Pulls, Is.EqualTo(new[] { Ubuntu }));
+        });
+    }
+
+    [Test]
+    public async Task AGpuCheck_DoesNotHideALocalDownloadFailureWithACachedRunner()
+    {
+        _engine.AddImage(ComfyUi);
+        _engine.PullFails = true;
+        _engine.PullFailureOutput = "no space left on device";
         var supervisor = await StartSupervisorAsync();
         supervisor.RequestStart();
 
-        await WaitUntilAsync(() => supervisor.View.IsReady && _link.Running, "the computer to be offered");
-        Assert.Multiple(() =>
-        {
-            Assert.That(_engine.Pulls, Does.Contain(ComfyUi), "Downloaded to find out: the failure was of the one image.");
-            Assert.That(_engine.GpuCheckImages, Is.EqualTo(new[] { "sha256:forge", "sha256:local" }));
-        });
+        await WaitForStateAsync(SupervisorState.Faulted);
+        Assert.That(supervisor.View.Fault?.Kind, Is.EqualTo(FaultKind.DiskFull));
+        Assert.That(_engine.GpuCheckImages, Is.Empty);
     }
 
     [Test]
     public async Task AGpuCheck_DownloadsNothing_WhenTheEngineCannotAttachTheGpuAtAll()
     {
-        _engine.AddImage(ForgeNeo);
+        _engine.AddImage(Ubuntu);
         _engine.GpuCheck = new GpuAccessCheck(false, "docker: Error response from daemon: could not select device driver \"\" with capabilities: [[gpu]].");
 
         var supervisor = await StartSupervisorAsync();
@@ -9166,6 +9595,9 @@ public class RunnerSupervisorTests
     public async Task ATagMovedDuringAGpuCheck_IsNotCreditedWithIt()
     {
         _hostGpus.Report = new HostGpuReport([new HostGpu("NVIDIA GeForce RTX 4090", 24564, FakeContainerEngine.GpuUuid)], null);
+        // Force the probe to use the cached editor while its tag is moving.
+        _engine.PullFails = true;
+        _engine.PullFailureOutput = "429 Too Many Requests";
         _engine.AddImage(ComfyUi);
         _engine.ImageIds[ComfyUi] = "sha256:before";
         _engine.OnNextGpuCheck = () =>
@@ -9176,6 +9608,7 @@ public class RunnerSupervisorTests
         await StartSupervisorAsync();
         await MakeAvailableAsync();
         Assert.That(_engine.GpuCheckImages, Is.EqualTo(new[] { "sha256:before" }));
+        _engine.PullFails = false;
 
         // Containers of the image the tag names now do not reach the GPU.
         _engine.GpuCheckOf = image => image == "sha256:after" ? new GpuAccessCheck(false, "nvidia-container-cli: requirement error: unsatisfied condition: cuda>=13.0") : null;
@@ -9185,6 +9618,7 @@ public class RunnerSupervisorTests
         Assert.Multiple(() =>
         {
             Assert.That(_link.OutcomeOf(launch.LaunchId)?.Phase, Is.EqualTo(RunnerLaunchPhase.Failed));
+            Assert.That(_engine.GpuCheckImages, Is.EqualTo(new[] { "sha256:before", "sha256:after" }));
             Assert.That(_engine.Runs, Is.Empty);
         });
     }
@@ -9891,7 +10325,8 @@ public class RunnerSupervisorTests
         Assert.Multiple(() =>
         {
             Assert.That(contextAtRun, Is.EqualTo("desktop-linux"));
-            Assert.That(_engine.GpuChecks, Is.EqualTo(1));
+            Assert.That(_engine.GpuCheckImages, Is.EqualTo(new[] { Ubuntu }));
+            Assert.That(_engine.ContainerGpuImages.Last(), Is.EqualTo("sha256:local"));
         });
     }
 
@@ -9925,12 +10360,21 @@ public class RunnerSupervisorTests
 
     // Images
 
-    [Test]
-    public async Task ALaunchOfAnUpdatedTag_RemovesTheImageItReplaced()
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task ALaunchOfAnUpdatedTag_RemovesTheImageItReplaced(bool ubuntuAvailable)
     {
         _engine.StatusJson = Status(activeSessionId: "");
+        if (!ubuntuAvailable)
+        {
+            _engine.AddImage(ComfyUi);
+            _engine.PullFails = true;
+            _engine.PullFailureOutput = "toomanyrequests";
+        }
+
         var supervisor = await StartSupervisorAsync(warmTime: TimeSpan.FromMilliseconds(200));
         await MakeAvailableAsync();
+        _engine.PullFails = false;
         await LaunchAsync();
         await WaitForStateAsync(SupervisorState.Available);
 
@@ -9939,8 +10383,12 @@ public class RunnerSupervisorTests
         await LaunchAsync();
 
         await WaitUntilAsync(() => _engine.RemovedImages.Count > 0, "the removal");
+        await WaitForStateAsync(SupervisorState.Available);
+        var manual = await supervisor.CheckGpuAccessAsync();
         Assert.Multiple(() =>
         {
+            Assert.That(manual.Succeeded, Is.True);
+            Assert.That(_engine.GpuCheckImages.Last(), Is.EqualTo(ubuntuAvailable ? Ubuntu : "sha256:newer"));
             Assert.That(_engine.RemovedImages, Is.EqualTo(new[] { "sha256:local" }));
             Assert.That(_engine.RemovalRequests, Is.EqualTo(new[] { FakeContainerEngine.DigestReference("sha256:local") }), "By its digest, not its ID.");
             Assert.That(supervisor.LogLines, Has.Some.Contains("removed the runner image this one replaced"));
@@ -10356,13 +10804,19 @@ public class RunnerSupervisorTests
 
         var check = await supervisor.CheckGpuAccessAsync();
 
-        Assert.That(check.Output, Does.Contain("Start the runner once"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(check.Inconclusive, Is.True);
+            Assert.That(EnvironmentChecks.GpuInContainers(supervisor.View).Detail, Does.Contain("Start the runner once").And.Contain("Ubuntu"));
+            Assert.That(EnvironmentChecks.GpuInContainers(supervisor.View).Ok, Is.Null);
+            Assert.That(_engine.Pulls, Is.Empty);
+        });
     }
 
     [Test]
-    public async Task CheckGpuAccess_UsesTheImageOfTheEditorInSettings()
+    public async Task CheckGpuAccess_UsesCachedUbuntuEvenWithAnEditorHere()
     {
-        _settings = new FakeSettingsStore(new RunnerSettings { RunnerKey = Key, SelectedEditorTemplate = "forge-neo:neo" });
+        _engine.AddImage(Ubuntu);
         _engine.AddImage(ForgeNeo);
         var supervisor = await StartSupervisorAsync();
 
@@ -10371,7 +10825,7 @@ public class RunnerSupervisorTests
         Assert.Multiple(() =>
         {
             Assert.That(check.Succeeded, Is.True);
-            Assert.That(_engine.GpuCheckImages, Is.EqualTo(new[] { ForgeNeo }));
+            Assert.That(_engine.GpuCheckImages, Is.EqualTo(new[] { Ubuntu }));
         });
     }
 

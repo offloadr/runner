@@ -30,12 +30,6 @@ public sealed record RunnerSettings
     public string? ContainerEngineExecutable { get; init; }
 
     /// <summary>
-    /// The editor whose runner image a first start downloads to check the GPU, when the control plane does not
-    /// say which one is selected. Sessions start the editor Offloadr names.
-    /// </summary>
-    public string? SelectedEditorTemplate { get; init; }
-
-    /// <summary>
     /// How long, in minutes, an editor's container stays after a session, so the next session with it starts
     /// quicker; then Offloadr is asked to release it, and it is stopped.
     /// </summary>

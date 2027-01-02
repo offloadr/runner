@@ -38,9 +38,6 @@ public enum FaultKind
     /// <summary>The registry has no such image, or refuses access to it.</summary>
     ImageUnavailable,
 
-    /// <summary>Offloadr names no runner image for the chosen editor.</summary>
-    NoImageForEditor,
-
     /// <summary>A setting is missing or invalid.</summary>
     Settings,
 
@@ -141,12 +138,11 @@ public sealed record SupervisorFault(FaultKind Kind, string Title, string Messag
             "Update the NVIDIA driver and make sure Docker Desktop uses the WSL 2 engine (on Linux, install the NVIDIA Container Toolkit). Restart Docker, then press Start."),
         FaultKind.DiskFull => ("Docker is out of disk space",
             "Free space on the drive Docker keeps its data on, or raise the disk limit in Docker Desktop's settings, then press Start."),
-        FaultKind.RegistryUnreachable => ("Could not download the runner",
+        FaultKind.RegistryUnreachable => ("Could not download the container image",
             "The image registry could not be reached. Check the internet connection, proxy or firewall, then press Start."),
-        FaultKind.ImageUnavailable => ("The runner image is not available",
+        FaultKind.ImageUnavailable => ("The container image is not available",
             "The registry does not offer this image right now. Try again later; if it keeps failing, contact Offloadr support."),
         FaultKind.EngineUnreachable => ("The runner's Docker does not answer", null),
-        FaultKind.NoImageForEditor => ("No runner for this editor", null),
         FaultKind.Settings => ("Check your settings", null),
         FaultKind.KeyMissing => ("Add your runner key", null),
         FaultKind.KeyRejected => ("Offloadr did not accept the runner key", null),

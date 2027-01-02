@@ -1,3 +1,4 @@
+using Offloadr.Runner.Supervisor.Containers;
 using Offloadr.Runner.Supervisor.Hardware;
 using Offloadr.Runner.Supervisor.Settings;
 
@@ -67,11 +68,17 @@ public static class EnvironmentChecks
 
     public static EnvironmentCheck GpuInContainers(SupervisorView view) => view.GpuAccess switch
     {
-        null => new EnvironmentCheck("GPU inside containers", null, "Checked with the runner image once it is downloaded."),
+        null => new EnvironmentCheck("GPU inside containers", null, "The runner checks GPU access with Ubuntu when you start it."),
+        { Inconclusive: true } check => new EnvironmentCheck("GPU inside containers", null, check.Output),
         { Succeeded: true } check => new EnvironmentCheck(
             "GPU inside containers",
             true,
             GpuCount(check.Output) is var count and > 1 ? $"{count} GPUs visible to the runner." : "The runner can use the GPU.",
+            Technical: check.Output),
+        var check when EngineFailureClassifier.ConcernsOneImage(check.Output) => new EnvironmentCheck(
+            "GPU inside containers",
+            null,
+            "The container image could not run the GPU check.",
             Technical: check.Output),
         var check => new EnvironmentCheck(
             "GPU inside containers",

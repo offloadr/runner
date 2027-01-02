@@ -33,7 +33,7 @@ public class AppUpdateStatusTests
 public class SettingsFormTests
 {
     private static readonly SettingsForm Saved = new(
-        "key", "comfyui-latest", @"D:\models", RunnerSettings.DefaultOffloadrApiOrigin, null, AutoStart: true, DownloadModels: false);
+        "key", @"D:\models", RunnerSettings.DefaultOffloadrApiOrigin, null, AutoStart: true, DownloadModels: false);
 
     [Test]
     public void SameAs_IgnoresBlankAndSurroundingSpaces()
@@ -55,7 +55,6 @@ public class SettingsFormTests
         var changes = new[]
         {
             Saved with { RunnerKey = "other" },
-            Saved with { SelectedEditorTemplate = "forge-neo:neo" },
             Saved with { LocalModelsDirectory = null },
             Saved with { OffloadrApiOrigin = "https://staging.example" },
             Saved with { ContainerEngineExecutable = "podman" },

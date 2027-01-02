@@ -34,7 +34,7 @@ public class RunnerSettingsTests
         Assert.Multiple(() =>
         {
             Assert.That((view with { State = SupervisorState.Pulling, LaunchingEditor = "ComfyUI" }).StateTitle, Is.EqualTo("Downloading ComfyUI…"));
-            Assert.That((view with { State = SupervisorState.Pulling }).StateTitle, Is.EqualTo("Downloading the image…"), "For the GPU check.");
+            Assert.That((view with { State = SupervisorState.Pulling }).StateTitle, Is.EqualTo("Downloading Ubuntu…"), "For the GPU check.");
             Assert.That((view with { State = SupervisorState.Starting, LaunchingEditor = "Forge Neo" }).StateTitle, Is.EqualTo("Starting Forge Neo…"));
             Assert.That((view with { State = SupervisorState.Running, ActiveTemplate = forge, RunnerStatus = session }).StateTitle, Is.EqualTo("Forge Neo session running"));
             Assert.That((view with { State = SupervisorState.Running, ActiveTemplate = comfyUi, Launcher = online }).StateTitle, Is.EqualTo("Ready for sessions"));
@@ -128,7 +128,6 @@ public class FileRunnerSettingsStoreTests
         {
             OffloadrApiOrigin = " https://example.test/ ",
             RunnerKey = " plain-runner-key ",
-            SelectedEditorTemplate = "comfyui-master",
             AutoStart = true,
             DownloadModels = true,
         });
@@ -140,10 +139,24 @@ public class FileRunnerSettingsStoreTests
             Assert.That(changed?.RunnerKey, Is.EqualTo("plain-runner-key"));
             Assert.That(reloaded.RunnerKey, Is.EqualTo("plain-runner-key"));
             Assert.That(reloaded.OffloadrApiOrigin, Is.EqualTo("https://example.test"));
-            Assert.That(reloaded.SelectedEditorTemplate, Is.EqualTo("comfyui-master"));
             Assert.That(reloaded.AutoStart, Is.True);
             Assert.That(reloaded.DownloadModels, Is.True);
         });
+    }
+
+    [Test]
+    public async Task Save_DropsTheOldGpuCheckEditor_AndKeepsOtherSettings()
+    {
+        var paths = new SupervisorPaths(_root);
+        Directory.CreateDirectory(_root);
+        File.WriteAllText(paths.SettingsFile, """{"SelectedEditorTemplate":"forge-neo:neo","AutoStart":true}""");
+        var store = new FileRunnerSettingsStore(paths, new ReversingSecretProtector(), NullLogger<FileRunnerSettingsStore>.Instance);
+        var editor = new RunnerSettingsEditor(store);
+
+        var form = editor.Load();
+        Assert.That(form.AutoStart, Is.True);
+        Assert.That((await editor.SaveAsync(form)).Saved, Is.True);
+        Assert.That(File.ReadAllText(paths.SettingsFile), Does.Not.Contain("SelectedEditorTemplate"));
     }
 
     [Test]
@@ -222,8 +235,8 @@ public class FileRunnerSettingsStoreTests
             Assert.That(chosen.SelectedGpuUuid, Is.EqualTo("GPU-aaaaaaaa-1111-2222-3333-444444444444"));
             Assert.That(cleared.GpuUuid, Is.Null);
             Assert.That(cleared.SelectedGpuUuid, Is.Null);
-            Assert.That(new SettingsForm("key", "comfyui-latest", null, null, null, false, GpuUuid: " ").SameAs(
-                new SettingsForm("key", "comfyui-latest", null, null, null, false)), Is.True);
+            Assert.That(new SettingsForm("key", null, null, null, false, GpuUuid: " ").SameAs(
+                new SettingsForm("key", null, null, null, false)), Is.True);
         });
     }
 
@@ -245,7 +258,7 @@ public class FileRunnerSettingsStoreTests
     [Test]
     public void SettingsForm_TreatsBlankAndSpacedArgumentsAsUnchanged()
     {
-        var saved = new SettingsForm("key", "comfyui-latest", null, null, null, false, ComfyUiArguments: "--lowvram");
+        var saved = new SettingsForm("key", null, null, null, false, ComfyUiArguments: "--lowvram");
 
         Assert.Multiple(() =>
         {
@@ -317,17 +330,15 @@ public class FileRunnerSettingsStoreTests
 public class LaunchPlanTests
 {
     [Test]
-    public void Choose_PrefersTheControlPlaneSelection_ThenSettings_ThenTheFirstTemplate()
+    public void Selected_OnlyNamesAnEditorOffloadrSelectedFromTheCatalog()
     {
         var plan = BuiltInLaunchPlanCatalog.Plan();
-        var settings = new RunnerSettings { SelectedEditorTemplate = "forge-neo:neo" };
 
         Assert.Multiple(() =>
         {
-            Assert.That((plan with { SelectedEditorTemplate = "comfyui-master" }).Choose(settings)?.EditorTemplate, Is.EqualTo("comfyui-master"));
-            Assert.That(plan.Choose(settings)?.EditorTemplate, Is.EqualTo("forge-neo:neo"));
-            Assert.That(plan.Choose(new RunnerSettings())?.EditorTemplate, Is.EqualTo("comfyui-latest"));
-            Assert.That(plan.Choose(new RunnerSettings { SelectedEditorTemplate = "retired" })?.EditorTemplate, Is.EqualTo("comfyui-latest"));
+            Assert.That((plan with { SelectedEditorTemplate = "comfyui-master" }).Selected?.EditorTemplate, Is.EqualTo("comfyui-master"));
+            Assert.That(plan.Selected, Is.Null);
+            Assert.That((plan with { SelectedEditorTemplate = "retired" }).Selected, Is.Null);
         });
     }
 }
@@ -634,20 +645,12 @@ public class ModelsFolderValidationTests
 public class RunnerSettingsEditorTests
 {
     [Test]
-    public void Load_StartsTheFormWithTheFirstEditorWhenNoneIsChosen()
-    {
-        var editor = new RunnerSettingsEditor(new FakeSettingsStore(new RunnerSettings()));
-
-        Assert.That(editor.Load().SelectedEditorTemplate, Is.EqualTo(BuiltInLaunchPlanCatalog.Templates[0].EditorTemplate));
-    }
-
-    [Test]
     public async Task Save_UsesTheDefaultAddressForABlankOne_AndReportsWhatIsStillWrong()
     {
         var store = new FakeSettingsStore(new RunnerSettings());
         var editor = new RunnerSettingsEditor(store);
 
-        var result = await editor.SaveAsync(new SettingsForm(null, "comfyui-latest", null, "  ", null, AutoStart: true, DownloadModels: true));
+        var result = await editor.SaveAsync(new SettingsForm(null, null, "  ", null, AutoStart: true, DownloadModels: true));
 
         Assert.Multiple(() =>
         {
@@ -665,7 +668,7 @@ public class RunnerSettingsEditorTests
     {
         var editor = new RunnerSettingsEditor(new UnwritableSettingsStore());
 
-        var result = await editor.SaveAsync(new SettingsForm(null, "comfyui-latest", null, null, null, AutoStart: false));
+        var result = await editor.SaveAsync(new SettingsForm(null, null, null, null, AutoStart: false));
 
         Assert.Multiple(() =>
         {

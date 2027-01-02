@@ -57,6 +57,7 @@ public static partial class EngineFailureClassifier
     [
         "manifest unknown",
         "pull access denied",
+        "403 forbidden",
         "repository does not exist",
         "name unknown",
         "requested access to the resource is denied",
@@ -76,11 +77,15 @@ public static partial class EngineFailureClassifier
         "client.timeout exceeded",
         "net/http: request canceled",
         "toomanyrequests",
+        "429 too many requests",
         "unexpected eof",
         "proxyconnect",
         "temporary failure in name resolution",
-        "503 service unavailable",
+        "408 request timeout",
         "502 bad gateway",
+        "503 service unavailable",
+        "504 gateway timeout",
+        "504 gateway time-out",
     ];
 
     /// <summary>
@@ -142,6 +147,7 @@ public static partial class EngineFailureClassifier
         "executable file not found",
         "exec format error",
         "no such image",
+        "image not known",
     ];
 
     /// <summary>What nvidia-smi says in a container that does not get a working GPU.</summary>
